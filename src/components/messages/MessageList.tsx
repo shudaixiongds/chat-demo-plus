@@ -1,0 +1,430 @@
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useIsMobile } from '../../app/viewport.js'
+import {
+  buildMessageVersions,
+  getVisibleMessages,
+  type MessageVersions,
+} from '../../services/chat/branches.js'
+import { focusMessage, selectMessageVersion } from '../../services/chat/store.js'
+import { useExtras } from '../../services/chat/extras.js'
+import type { Session } from '../../services/chat/types.js'
+import { closeSearchPanel } from '../search/searchPanelState.js'
+import { AssistantMessage } from './AssistantMessage.js'
+import { ScrollToBottomContext } from './scrollContext.js'
+import { UserMessage } from './UserMessage.js'
+import type { Message } from '../../services/chat/types.js'
+
+/**
+ * 会话共用可重试的附件上传失败入口，覆盖当前提问与历史消息中的附件。
+ * 点击后按失败的回答重新补传附件并请求。
+ */
+const getUploadRetryId = (messages: Message[], streaming: boolean) => {
+  const last = messages.at(-1)
+  return !streaming &&
+    last?.role === 'assistant' &&
+    last.status === 'error' &&
+    last.error?.kind === 'upload' &&
+    last.error.retryable
+    ? last.id
+    : null
+}
+import styles from './MessageList.module.css'
+
+/** 距底部小于该值时视为在底部，流式内容增长时跟随 */
+const STICKY_THRESHOLD = 40
+const EMPTY_VERSIONS: MessageVersions = { ids: [], index: -1 }
+
+export const MessageList = ({
+  session,
+  streaming,
+  footer,
+}: {
+  session: Session
+  streaming: boolean
+  footer: React.ReactNode
+}) => {
+  const isMobile = useIsMobile()
+  const scrollRef = useRef<HTMLDivElement>(null)
+  const contentRef = useRef<HTMLDivElement>(null)
+  const wrapRef = useRef<HTMLDivElement>(null)
+  const jumpRef = useRef<HTMLDivElement>(null)
+  const railRef = useRef<HTMLDivElement>(null)
+  const thumbRef = useRef<HTMLDivElement>(null)
+  const hideScrollUiTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const stickyRef = useRef(true)
+  const scrollTopRef = useRef(0)
+  const restoreScrollRef = useRef<{ messageId: string; top: number } | null>(null)
+  const messages = getVisibleMessages(session)
+  const [previousVersions, setPreviousVersions] = useState(() =>
+    buildMessageVersions(session, new Map())
+  )
+  const versions = useMemo(
+    () => buildMessageVersions(session, previousVersions),
+    [session, previousVersions]
+  )
+  if (versions !== previousVersions) {
+    setPreviousVersions(versions)
+  }
+  const lastMessageId = messages.at(-1)?.id
+  const scrollToBottom = useCallback(() => {
+    const el = scrollRef.current
+    if (el && stickyRef.current) {
+      el.scrollTop = el.scrollHeight
+      scrollTopRef.current = el.scrollTop
+    }
+  }, [])
+
+  // 内容、键盘和输入框高度变化时，继续遵循当前跟随状态。
+  useLayoutEffect(() => {
+    const content = contentRef.current
+    const scroll = scrollRef.current
+    if (!content || !scroll) {
+      return
+    }
+    const observer = new ResizeObserver(scrollToBottom)
+    observer.observe(content)
+    observer.observe(scroll)
+    return () => observer.disconnect()
+  }, [isMobile, scrollToBottom])
+
+  // 切换版本后将选择器留在原位置，避免回答长短变化导致操作区跳出视口。
+  useLayoutEffect(() => {
+    const anchor = restoreScrollRef.current
+    const scroll = scrollRef.current
+    if (anchor && scroll) {
+      const switcher = scroll.querySelector<HTMLElement>(
+        `[data-message-version="${CSS.escape(anchor.messageId)}"]`
+      )
+      if (switcher) {
+        scroll.scrollTop += switcher.getBoundingClientRect().top - anchor.top
+      }
+      restoreScrollRef.current = null
+      return
+    }
+    if (pendingFocusScroll.current) {
+      return
+    }
+    stickyRef.current = true
+    scrollToBottom()
+  }, [session.id, lastMessageId, scrollToBottom])
+
+  useEffect(closeSearchPanel, [session.id, lastMessageId])
+
+  const focusTarget = useExtras((state) => state.focus)
+  const appliedFocusNonce = useRef(0)
+  const pendingFocusScroll = useRef<{ messageId: string; nonce: number } | null>(null)
+
+  // 搜索/收藏/分支树：收到定位请求后，先沿父链选中那条消息（任意分支），再滚到它
+  useEffect(() => {
+    if (!focusTarget || focusTarget.sessionId !== session.id) {
+      return
+    }
+    if (appliedFocusNonce.current >= focusTarget.nonce) {
+      return
+    }
+    appliedFocusNonce.current = focusTarget.nonce
+    pendingFocusScroll.current = { messageId: focusTarget.messageId, nonce: focusTarget.nonce }
+    if (!focusMessage(session.id, focusTarget.messageId)) {
+      pendingFocusScroll.current = null
+    }
+  }, [focusTarget, session.id])
+
+  useEffect(() => {
+    const pending = pendingFocusScroll.current
+    const scroller = scrollRef.current
+    if (!pending || !scroller) {
+      return
+    }
+    const target = scroller.querySelector<HTMLElement>(
+      `[data-message-id="${CSS.escape(pending.messageId)}"]`
+    )
+    if (target) {
+      stickyRef.current = false
+      target.scrollIntoView({ block: 'center', behavior: 'smooth' })
+      pendingFocusScroll.current = null
+    }
+  }, [session])
+
+  // 左侧四个跳转按钮：上一轮 / 下一轮（用户消息）、回顶、回底
+  const jumpTurn = (direction: -1 | 1) => {
+    const scroller = scrollRef.current
+    if (!scroller) {
+      return
+    }
+    const nodes = Array.from(scroller.querySelectorAll<HTMLElement>('[data-message-role="user"]'))
+    if (nodes.length === 0) {
+      return
+    }
+    const bounds = scroller.getBoundingClientRect()
+    let target: HTMLElement | null = null
+    if (direction < 0) {
+      for (let i = nodes.length - 1; i >= 0; i--) {
+        if (nodes[i].getBoundingClientRect().top < bounds.top - 4) {
+          target = nodes[i]
+          break
+        }
+      }
+    } else {
+      let index = -1
+      for (let i = 0; i < nodes.length; i++) {
+        if (nodes[i].getBoundingClientRect().top <= bounds.top + 8) {
+          index = i
+        } else {
+          break
+        }
+      }
+      target = nodes[index + 1] ?? null
+    }
+    if (target) {
+      stickyRef.current = false
+      target.scrollIntoView({ block: 'start', behavior: 'smooth' })
+    }
+  }
+
+  const scrollToTop = () => {
+    const scroller = scrollRef.current
+    if (!scroller) {
+      return
+    }
+    stickyRef.current = false
+    scroller.scrollTo({ top: 0, behavior: 'smooth' })
+  }
+
+  const scrollToBottomNow = () => {
+    const scroller = scrollRef.current
+    if (!scroller) {
+      return
+    }
+    stickyRef.current = true
+    scroller.scrollTo({ top: scroller.scrollHeight, behavior: 'smooth' })
+  }
+
+  // 右侧滚动条：点按/拖动直接跳转滚动位置（曲屏边缘点不到，所以做宽做靠内）
+  const railPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
+    const scroller = scrollRef.current
+    const rail = railRef.current
+    const thumb = thumbRef.current
+    if (!scroller || !rail || !thumb) {
+      return
+    }
+    event.preventDefault()
+    const railRect = rail.getBoundingClientRect()
+    const trackHeight = railRect.height
+    const thumbHeight = thumb.clientHeight || 28
+    const usable = Math.max(trackHeight - thumbHeight, 1)
+    const maxScroll = Math.max(scroller.scrollHeight - scroller.clientHeight, 0)
+    const setFromClientY = (clientY: number) => {
+      const top = Math.min(Math.max(clientY - railRect.top - thumbHeight / 2, 0), usable)
+      scroller.scrollTop = (top / usable) * maxScroll
+    }
+    stickyRef.current = false
+    setFromClientY(event.clientY)
+    updateScrollUi(scroller)
+    try {
+      rail.setPointerCapture(event.pointerId)
+    } catch {
+      /* ignore */
+    }
+    const onMove = (moveEvent: PointerEvent) => {
+      setFromClientY(moveEvent.clientY)
+    }
+    const onUp = (upEvent: PointerEvent) => {
+      try {
+        rail.releasePointerCapture(upEvent.pointerId)
+      } catch {
+        /* ignore */
+      }
+      rail.removeEventListener('pointermove', onMove)
+      rail.removeEventListener('pointerup', onUp)
+      rail.removeEventListener('pointercancel', onUp)
+    }
+    rail.addEventListener('pointermove', onMove)
+    rail.addEventListener('pointerup', onUp)
+    rail.addEventListener('pointercancel', onUp)
+  }
+
+  // 滑动时显示：左侧四个按钮 + 右侧整体滚动条；停 1.3 秒后一起淡出
+  const updateScrollUi = (el: HTMLDivElement) => {
+    const wrap = wrapRef.current
+    if (!wrap) {
+      return
+    }
+    const jump = jumpRef.current
+    if (jump) {
+      jump.style.opacity = '1'
+      jump.style.pointerEvents = 'auto'
+    }
+    const rail = railRef.current
+    const thumb = thumbRef.current
+    if (rail && thumb) {
+      rail.style.pointerEvents = 'auto'
+      const viewRect = el.getBoundingClientRect()
+      const wrapRect = wrap.getBoundingClientRect()
+      const lastChild = el.lastElementChild as HTMLElement | null
+      const footerHeight =
+        !isMobile && lastChild && lastChild !== contentRef.current
+          ? lastChild.getBoundingClientRect().height
+          : 0
+      const trackHeight = Math.max(0, el.clientHeight - footerHeight)
+      if (trackHeight > 0) {
+        rail.style.top = viewRect.top - wrapRect.top + 'px'
+        rail.style.height = trackHeight + 'px'
+        const ratio = Math.min(1, el.clientHeight / Math.max(el.scrollHeight, 1))
+        const thumbHeight = Math.max(28, trackHeight * ratio)
+        const maxScroll = el.scrollHeight - el.clientHeight
+        const progress = maxScroll > 0 ? Math.min(1, Math.max(0, el.scrollTop / maxScroll)) : 0
+        thumb.style.height = thumbHeight + 'px'
+        thumb.style.top = (trackHeight - thumbHeight) * progress + 'px'
+        rail.style.opacity = '1'
+      }
+    }
+    if (hideScrollUiTimer.current !== undefined) {
+      clearTimeout(hideScrollUiTimer.current)
+    }
+    hideScrollUiTimer.current = setTimeout(() => {
+      const currentJump = jumpRef.current
+      if (currentJump) {
+        currentJump.style.opacity = '0'
+        currentJump.style.pointerEvents = 'none'
+      }
+      const currentRail = railRef.current
+      if (currentRail) {
+        currentRail.style.opacity = '0'
+        currentRail.style.pointerEvents = 'none'
+      }
+    }, 1300)
+  }
+
+  const selectVersion = useCallback(
+    (messageId: string, anchorTop: number) => {
+      if (streaming) {
+        return
+      }
+      restoreScrollRef.current = { messageId, top: anchorTop }
+      stickyRef.current = false
+      closeSearchPanel()
+      selectMessageVersion(session.id, messageId)
+    },
+    [session.id, streaming]
+  )
+
+  // 跨移动端断点时切换滚动层，并保持输入框及当前阅读位置。
+  useLayoutEffect(() => {
+    const el = scrollRef.current
+    if (!el) {
+      return
+    }
+    if (stickyRef.current) {
+      scrollToBottom()
+    } else {
+      el.scrollTop = scrollTopRef.current
+    }
+    const onScroll = () => {
+      const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < STICKY_THRESHOLD
+      // 仅在用户向上滚动时停止跟随底部，布局或内容增高时保持跟随状态。
+      if (nearBottom) {
+        stickyRef.current = true
+      } else if (el.scrollTop < scrollTopRef.current) {
+        stickyRef.current = false
+      }
+      scrollTopRef.current = el.scrollTop
+      updateScrollUi(el)
+    }
+    el.addEventListener('scroll', onScroll, { passive: true })
+    return () => {
+      el.removeEventListener('scroll', onScroll)
+      if (hideScrollUiTimer.current !== undefined) {
+        clearTimeout(hideScrollUiTimer.current)
+        hideScrollUiTimer.current = undefined
+      }
+    }
+  }, [isMobile, scrollToBottom])
+
+  const lastIndex = messages.length - 1
+  const uploadRetryId = getUploadRetryId(messages, streaming)
+  return (
+    <ScrollToBottomContext.Provider value={scrollToBottom}>
+      <div ref={wrapRef} className={styles.wrap}>
+      <div ref={isMobile ? undefined : scrollRef} className={styles.container}>
+        <div ref={isMobile ? scrollRef : undefined} className={styles.scroll}>
+          <div ref={contentRef} className={styles.column}>
+            {messages.map((message, index) =>
+              message.role === 'user' ? (
+                <UserMessage
+                  key={message.id}
+                  sessionId={session.id}
+                  message={message}
+                  retryUploadId={uploadRetryId}
+                  isFirst={index === 0}
+                  isLast={index === lastIndex || index === lastIndex - 1}
+                  busy={streaming}
+                  versions={versions.get(message.id) ?? EMPTY_VERSIONS}
+                  onSelectVersion={selectVersion}
+                />
+              ) : (
+                <AssistantMessage
+                  key={message.id}
+                  sessionId={session.id}
+                  message={message}
+                  isLast={index === lastIndex}
+                  streaming={streaming && index === lastIndex}
+                  busy={streaming}
+                  versions={versions.get(message.id) ?? EMPTY_VERSIONS}
+                  onSelectVersion={selectVersion}
+                />
+              )
+            )}
+          </div>
+        </div>
+        {footer}
+      </div>
+      <div
+        ref={railRef}
+        className={styles.scrollRail}
+        onPointerDown={railPointerDown}
+        aria-hidden="true"
+      >
+        <div ref={thumbRef} className={styles.scrollThumb} />
+      </div>
+      <div ref={jumpRef} className={styles.jump}>
+        <button
+          type="button"
+          className={styles.jumpButton}
+          title="上一轮"
+          aria-label="上一轮"
+          onClick={() => jumpTurn(-1)}
+        >
+          ↑
+        </button>
+        <button
+          type="button"
+          className={styles.jumpButton}
+          title="下一轮"
+          aria-label="下一轮"
+          onClick={() => jumpTurn(1)}
+        >
+          ↓
+        </button>
+        <button
+          type="button"
+          className={styles.jumpButton}
+          title="回到顶部"
+          aria-label="回到顶部"
+          onClick={scrollToTop}
+        >
+          ⤒
+        </button>
+        <button
+          type="button"
+          className={styles.jumpButton}
+          title="回到底部"
+          aria-label="回到底部"
+          onClick={scrollToBottomNow}
+        >
+          ⤓
+        </button>
+      </div>
+      </div>
+    </ScrollToBottomContext.Provider>
+  )
+}

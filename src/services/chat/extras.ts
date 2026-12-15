@@ -1,0 +1,220 @@
+import { create } from 'zustand'
+import type { Message } from './types.js'
+
+export type ExtrasPanel = 'tree' | 'search' | 'search-session' | 'favorites' | null
+
+export type FocusTarget = { sessionId: string; messageId: string; nonce: number }
+
+type ExtrasState = {
+  panel: ExtrasPanel
+  focus: FocusTarget | null
+  openPanel: (panel: ExtrasPanel) => void
+  requestFocus: (sessionId: string, messageId: string) => void
+  clearFocus: () => void
+}
+
+let nonceSeq = 0
+
+export const useExtras = create<ExtrasState>((set) => ({
+  panel: null,
+  focus: null,
+  openPanel: (panel) => set({ panel }),
+  requestFocus: (sessionId, messageId) =>
+    set({ focus: { sessionId, messageId, nonce: ++nonceSeq }, panel: null }),
+  clearFocus: () => set({ focus: null }),
+}))
+
+export type FavoriteItem = {
+  sessionId: string
+  messageId: string
+  role: 'user' | 'assistant'
+  text: string
+  at: number
+  sessionTitle?: string
+}
+
+const FAVORITES_KEY = 'dsh-ext:favorites-v1'
+
+const readFavorites = (): FavoriteItem[] => {
+  try {
+    const raw = localStorage.getItem(FAVORITES_KEY)
+    const value = raw ? JSON.parse(raw) : []
+    return Array.isArray(value) ? value : []
+  } catch {
+    return []
+  }
+}
+
+type FavoritesState = {
+  items: FavoriteItem[]
+  toggle: (item: FavoriteItem) => void
+  remove: (sessionId: string, messageId: string) => void
+}
+
+const writeFavorites = (items: FavoriteItem[]) => {
+  try {
+    localStorage.setItem(FAVORITES_KEY, JSON.stringify(items))
+  } catch {
+    /* 存储满了就算了 */
+  }
+}
+
+export const useFavorites = create<FavoritesState>((set, get) => ({
+  items: readFavorites(),
+  toggle: (item) => {
+    const list = get().items
+    const exists = list.some(
+      (entry) => entry.sessionId === item.sessionId && entry.messageId === item.messageId
+    )
+    const next = exists
+      ? list.filter(
+          (entry) => !(entry.sessionId === item.sessionId && entry.messageId === item.messageId)
+        )
+      : [item, ...list]
+    writeFavorites(next)
+    set({ items: next })
+  },
+  remove: (sessionId, messageId) => {
+    const next = get().items.filter(
+      (entry) => !(entry.sessionId === sessionId && entry.messageId === messageId)
+    )
+    writeFavorites(next)
+    set({ items: next })
+  },
+}))
+
+export const isFavorite = (items: FavoriteItem[], sessionId: string, messageId: string) =>
+  items.some((entry) => entry.sessionId === sessionId && entry.messageId === messageId)
+
+/** 消息的可搜索/可收藏文本（只取正文，不含思考与工具块）。 */
+export const messageTextOf = (message: Message): string => {
+  if (message.role === 'user') {
+    return message.content ?? ''
+  }
+  return (message.blocks ?? [])
+    .map((block) => (block.type === 'text' ? block.text : ''))
+    .filter(Boolean)
+    .join('\n')
+}
+
+const readBool = (key: string, fallback: boolean) => {
+  try {
+    const raw = localStorage.getItem(key)
+    return raw === null ? fallback : raw === 'true'
+  } catch {
+    return fallback
+  }
+}
+
+/** 自动朗读新回复开关（存本机）。 */
+export const useAutoRead = create<{ enabled: boolean; toggle: () => void }>((set, get) => ({
+  enabled: readBool('dsh-ext:auto-read', false),
+  toggle: () => {
+    const next = !get().enabled
+    try {
+      localStorage.setItem('dsh-ext:auto-read', String(next))
+    } catch {
+      /* ignore */
+    }
+    set({ enabled: next })
+  },
+}))
+
+export const ZOOM_MIN = 0.85
+export const ZOOM_MAX = 1.3
+export const DIM_MAX = 0.9
+
+const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value))
+
+const readNumber = (key: string, fallback: number) => {
+  try {
+    const raw = localStorage.getItem(key)
+    if (raw === null) {
+      return fallback
+    }
+    const value = Number(raw)
+    return Number.isFinite(value) ? value : fallback
+  } catch {
+    return fallback
+  }
+}
+
+/**
+ * 字号缩放：APK 里用 WebView 的 setTextZoom（只放大文字，不会把布局撑破、把设置挤出去）；
+ * 浏览器里退回整页 zoom。
+ */
+export const applyZoom = (zoom: number) => {
+  if (typeof window === 'undefined') {
+    return
+  }
+  const percent = Math.round(zoom * 100)
+  const bridge = (
+    window as unknown as { AndroidUI?: { setTextZoom?: (value: number) => void } }
+  ).AndroidUI
+  if (bridge && typeof bridge.setTextZoom === 'function') {
+    try {
+      bridge.setTextZoom(percent)
+      return
+    } catch {
+      /* fall through */
+    }
+  }
+  document.body.style.setProperty('zoom', String(zoom))
+}
+
+type DisplayState = {
+  zoom: number
+  dim: number
+  setZoom: (value: number) => void
+  setDim: (value: number) => void
+}
+
+/** 显示设置：字号（0.85~1.3）与夜间遮罩（0~0.9），存本机。 */
+export const useDisplay = create<DisplayState>((set) => ({
+  zoom: clamp(readNumber('dsh-ext:zoom', 1), ZOOM_MIN, ZOOM_MAX),
+  dim: clamp(readNumber('dsh-ext:dim', 0), 0, DIM_MAX),
+  setZoom: (value) => {
+    const zoom = clamp(Math.round(value * 100) / 100, ZOOM_MIN, ZOOM_MAX)
+    try {
+      localStorage.setItem('dsh-ext:zoom', String(zoom))
+    } catch {
+      /* ignore */
+    }
+    applyZoom(zoom)
+    set({ zoom })
+  },
+  setDim: (value) => {
+    const dim = clamp(Math.round(value * 100) / 100, 0, DIM_MAX)
+    try {
+      localStorage.setItem('dsh-ext:dim', String(dim))
+    } catch {
+      /* ignore */
+    }
+    set({ dim })
+  },
+}))
+
+export type TtsEngine = 'system' | 'api'
+
+const readTtsEngine = (): TtsEngine => {
+  try {
+    return localStorage.getItem('dsh-ext:tts-engine') === 'api' ? 'api' : 'system'
+  } catch {
+    return 'system'
+  }
+}
+
+/** 朗读引擎：system=安卓系统 TTS（APK 里有桥时）；api=DeepSeek 在线语音。 */
+export const useTtsEngine = create<{ engine: TtsEngine; setEngine: (engine: TtsEngine) => void }>(
+  (set) => ({
+    engine: readTtsEngine(),
+    setEngine: (engine) => {
+      try {
+        localStorage.setItem('dsh-ext:tts-engine', engine)
+      } catch {
+        /* ignore */
+      }
+      set({ engine })
+    },
+  })
+)

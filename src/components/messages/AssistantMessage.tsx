@@ -1,0 +1,328 @@
+import { useTranslate } from '../../i18n/index.js'
+import clsx from 'clsx'
+import { memo, useState } from 'react'
+import {
+  IconEditOutline16,
+  IconRefreshOutline16,
+  IconWarningOutline16,
+} from '../base/icons.js'
+import { describeReply } from '../../services/chat/describe.js'
+import { canContinueReply } from '../../services/chat/reply.js'
+import { continueReply, editAssistantContent, regenerateReply, useChatStore } from '../../services/chat/store.js'
+import { isFavorite, useFavorites } from '../../services/chat/extras.js'
+import { stopReadAloud } from '../../services/speech/readAloud.js'
+import type { AssistantMessage as AssistantMessageType } from '../../services/chat/types.js'
+import { openSettings } from '../settings/settingsDialogState.js'
+import { IconButton } from '../base/IconButton.js'
+import { Button } from '../base/Button.js'
+import { Markdown } from '../markdown/Markdown.js'
+import { SiteThumbnails } from '../search/SiteLogo.js'
+import { toggleSearchPanel, useSearchPanel } from '../search/searchPanelState.js'
+import { ReadAloudButton } from './ReadAloudButton.js'
+import { CopyButton } from './CopyButton.js'
+import { UsageCoinIcon, UsageDetails } from './UsageInfo.js'
+import { ReplyArea } from './ReplyArea.js'
+import { useReplyView } from './useReplyView.js'
+import {
+  BranchSwitcher,
+  type MessageVersions,
+  type SelectMessageVersion,
+} from './BranchSwitcher.js'
+import styles from './AssistantMessage.module.css'
+
+const TOP_UP_URL = 'https://platform.deepseek.com/top_up'
+
+export const AssistantMessage = memo(function AssistantMessage({
+  sessionId,
+  message,
+  isLast,
+  streaming,
+  busy,
+  versions,
+  onSelectVersion,
+}: {
+  sessionId: string
+  message: AssistantMessageType
+  isLast: boolean
+  streaming: boolean
+  busy: boolean
+  versions: MessageVersions
+  onSelectVersion: SelectMessageVersion
+}) {
+  const t = useTranslate()
+  const view = useReplyView(message, streaming)
+  const [editing, setEditing] = useState(false)
+  const [draft, setDraft] = useState('')
+  const [thinkingDraft, setThinkingDraft] = useState('')
+  const [showUsage, setShowUsage] = useState(false)
+  const favorites = useFavorites((state) => state.items)
+  const toggleFavorite = useFavorites((state) => state.toggle)
+  const favorite = isFavorite(favorites, sessionId, message.id)
+  const usage = message.usage
+  const contextTokens = usage
+    ? (usage.input_tokens ?? 0) +
+      (usage.cache_creation_input_tokens ?? 0) +
+      (usage.cache_read_input_tokens ?? 0) +
+      (usage.output_tokens ?? 0)
+    : 0
+  const contextPct = contextTokens > 0 ? (contextTokens / 1_000_000) * 100 : null
+  const thinkingText = message.blocks
+    .map((block) => (block.type === 'thinking' ? block.thinking : ''))
+    .filter(Boolean)
+    .join('\n\n')
+  const panelEntry = useSearchPanel((state) => state.entry)
+  const notice = streaming ? null : describeReply(message)
+  // 安全拒绝：已下发的思考与正文按协议丢弃，只显示模板答复。
+  const refused = message.stopReason === 'refusal'
+  const answer = refused ? null : view.answer
+  const responseText = [answer?.text, notice?.presentation === 'response' ? notice.text : null]
+    .filter(Boolean)
+    .join('\n\n')
+  const copyText = responseText || notice?.text
+  const waiting = streaming && view.steps.length === 0 && !view.answer && !message.thinking
+  const summaryEntry = `${message.id}-summary`
+  return (
+    <div className={styles.message} data-message-id={message.id} data-message-role="assistant">
+      {refused ? null : (
+        <ReplyArea
+          message={message}
+          view={view}
+          streaming={streaming}
+          hasResponse={!!responseText}
+        />
+      )}
+      {editing ? (
+        <div style={{ margin: '10px 0' }}>
+          {thinkingText ? (
+            <>
+              <div style={{ fontSize: 11, color: '#8a8f9c', marginBottom: 4 }}>
+                思考（历史轮次不会发给模型，只改显示；「继续生成」时会带上最后一条）
+              </div>
+              <textarea
+                value={thinkingDraft}
+                onChange={(event) => setThinkingDraft(event.target.value)}
+                disabled={busy}
+                rows={5}
+                style={{
+                  width: '100%',
+                  boxSizing: 'border-box',
+                  border: '1px solid #cbd0dd',
+                  borderRadius: 10,
+                  padding: 10,
+                  fontSize: 13,
+                  lineHeight: 1.6,
+                  fontFamily: 'inherit',
+                  background: 'transparent',
+                  color: 'inherit',
+                  resize: 'vertical',
+                  marginBottom: 8,
+                }}
+              />
+            </>
+          ) : null}
+          <div style={{ fontSize: 11, color: '#8a8f9c', marginBottom: 4 }}>正文</div>
+          <textarea
+            value={draft}
+            onChange={(event) => setDraft(event.target.value)}
+            disabled={busy}
+            rows={8}
+            style={{
+              width: '100%',
+              boxSizing: 'border-box',
+              border: '1px solid #cbd0dd',
+              borderRadius: 10,
+              padding: 10,
+              fontSize: 14,
+              lineHeight: 1.6,
+              fontFamily: 'inherit',
+              background: 'transparent',
+              color: 'inherit',
+              resize: 'vertical',
+            }}
+          />
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 6 }}>
+            <Button size="s" variant="outlined" onClick={() => setEditing(false)}>
+              取消
+            </Button>
+            <Button
+              size="s"
+              disabled={busy}
+              onClick={() => {
+                if (
+                  editAssistantContent(sessionId, message.id, {
+                    text: draft,
+                    thinking: thinkingText ? thinkingDraft : undefined,
+                  })
+                ) {
+                  setEditing(false)
+                }
+              }}
+            >
+              保存修改
+            </Button>
+          </div>
+        </div>
+      ) : answer ? (
+        <Markdown
+          className="ds-assistant-message-main-content"
+          content={answer.markdown}
+          loading={streaming}
+          cacheKey={message.id}
+          disableLink={false}
+          sources={view.sources}
+        />
+      ) : null}
+      {waiting ? (
+        <div className={styles.waiting}>
+          {[0, 1, 2].map((index) => (
+            <span key={index} className={styles.waitingDot} />
+          ))}
+        </div>
+      ) : null}
+      {notice?.presentation === 'response' ? (
+        <Markdown
+          className="ds-assistant-message-main-content"
+          content={notice.text}
+          loading={false}
+          cacheKey={`${message.id}-template`}
+          disableLink={false}
+        />
+      ) : notice ? (
+        <div className={styles.notice}>
+          <IconWarningOutline16 />
+          <span>
+            {notice.text}
+            {notice.action === 'apiKey' ? (
+              <>
+                {' '}
+                <button
+                  type="button"
+                  className={styles.noticeAction}
+                  onClick={() => openSettings('data')}
+                >
+                  {t('changeApiKey')}
+                </button>
+              </>
+            ) : null}
+            {notice.action === 'topUp' ? (
+              <>
+                {' '}
+                <a
+                  className={styles.noticeAction}
+                  href={TOP_UP_URL}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  {t('topUp')}
+                </a>
+              </>
+            ) : null}
+          </span>
+        </div>
+      ) : null}
+      {!streaming && !refused && view.searchResults.length > 0 ? (
+        <div
+          className={clsx(styles.summary, panelEntry === summaryEntry && styles.summaryActive)}
+          onClick={() => toggleSearchPanel(summaryEntry, view.searchResults)}
+        >
+          <SiteThumbnails sources={view.searchResults} />
+          <span>
+            {t(
+              view.searchResults.length === 1 ? 'messageSearchSummary' : 'messageSearchSummaries',
+              { count: view.searchResults.length }
+            )}
+          </span>
+        </div>
+      ) : null}
+      {streaming ? null : (
+        <div className={styles.bottom}>
+          <BranchSwitcher versions={versions} disabled={busy} onSelect={onSelectVersion} />
+          <div className={clsx(styles.actions, isLast && styles.alwaysShow)}>
+            {usage ? (
+              <IconButton
+                icon={<UsageCoinIcon />}
+                tooltip={showUsage ? '收起本轮用量' : '本轮用量'}
+                tooltipPlacement="bottom"
+                onClick={() => setShowUsage((value) => !value)}
+              />
+            ) : null}
+            {copyText ? <CopyButton text={copyText} /> : null}
+            {responseText && !refused ? (
+              <ReadAloudButton messageId={message.id} text={responseText} />
+            ) : null}
+            {responseText && !refused ? (
+              <IconButton
+                icon={<IconEditOutline16 />}
+                tooltip="编辑回答"
+                tooltipPlacement="bottom"
+                disabled={busy}
+                onClick={() => {
+                  setDraft(answer?.text ?? '')
+                  setThinkingDraft(thinkingText)
+                  setEditing(true)
+                }}
+              />
+            ) : null}
+            <IconButton
+              icon={<span style={{ fontSize: 14, lineHeight: 1 }}>{favorite ? '★' : '☆'}</span>}
+              tooltip={favorite ? '取消收藏' : '收藏（任意分支都能定位）'}
+              tooltipPlacement="bottom"
+              onClick={() =>
+                toggleFavorite({
+                  sessionId,
+                  messageId: message.id,
+                  role: 'assistant',
+                  text: responseText.slice(0, 200),
+                  at: Date.now(),
+                  sessionTitle:
+                    useChatStore
+                      .getState()
+                      .sessions.find((entry) => entry.id === sessionId)?.title ?? '',
+                })
+              }
+            />
+            <IconButton
+              icon={<IconRefreshOutline16 />}
+              tooltip={t('regenerate')}
+              tooltipPlacement="bottom"
+              disabled={busy || refused}
+              onClick={() => {
+                stopReadAloud()
+                regenerateReply(sessionId, message.id)
+              }}
+            />
+            {contextPct !== null ? (
+              <span
+                style={{ fontSize: 11, color: '#8a8f9c', whiteSpace: 'nowrap' }}
+                title={
+                  '上下文占用：' +
+                  contextTokens.toLocaleString() +
+                  ' / 1,000,000（' +
+                  contextPct.toFixed(1) +
+                  '%）'
+                }
+              >
+                {contextPct.toFixed(1)}%
+              </span>
+            ) : null}
+          </div>
+          {isLast && canContinueReply(message) ? (
+            <Button
+              variant="outlined"
+              size="s"
+              className={styles.continueButton}
+              disabled={busy}
+              onClick={() => {
+                stopReadAloud()
+                continueReply(sessionId, message.id)
+              }}
+            >
+              {t('continueGenerating')}
+            </Button>
+          ) : null}
+        </div>
+      )}
+      {showUsage && message.usage ? <UsageDetails usage={message.usage} /> : null}
+    </div>
+  )
+})

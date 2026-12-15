@@ -1,0 +1,22 @@
+node_modules/
+dist/
+build/
+.pnpm-store/
+.cache/
+*.log
+.DS_Store
+.env
+.env.*
+!.env.example
+tmp/
+
+# Android 构建产物与签名文件（签名密钥绝不入库）
+android/assets/
+android/gen/
+android/classes/
+android/dex/
+android/*.apk
+android/*.idsig
+android/res.zip
+android/*.jks
+android/keystore-password.txt
