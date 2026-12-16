@@ -41,6 +41,7 @@ import {
 } from '../../services/chat/extras.js'
 import { useBalance } from '../../services/balance.js'
 import { avatarFromFile, usePersona } from '../../services/chat/persona.js'
+import { OFFICIAL_SYSTEM_PROMPT, useSystemPrompt } from '../../services/chat/systemPrompt.js'
 import { saveFile } from '../../services/download.js'
 import { SessionExportDialog } from '../session/SessionExportDialog.js'
 import { regionCodes, getRegionName, provinces } from '../../services/location.js'
@@ -138,6 +139,7 @@ const SettingsContent = ({
               <SystemTtsSetting />
               <BalanceSetting />
               <LocationSetting />
+              <SystemPromptSetting />
               <ManualSetting />
               <AboutSetting />
             </>
@@ -630,7 +632,8 @@ const ImportConfirm = ({
     {
       value: 'append-dedupe',
       label: t('historyImportModeAppendDedupe'),
-      description: '保留现有对话；标题和全部内容完全一样的会话跳过（内容有新版本的仍作为新副本导入）',
+      description:
+        '保留现有对话；完全一样的会话跳过——以后从官方 App 重新导出再导入，旧会话不会变多，新聊的会正常补进来。',
     },
     {
       value: 'replace',
@@ -1202,6 +1205,99 @@ const PersonaSetting = () => {
           />
         }
       />
+    </>
+  )
+}
+
+/** 高级：自定义系统提示词。默认官方原句，改后可能影响回答风味，可一键复原。 */
+const SystemPromptSetting = () => {
+  const t = useTranslate()
+  const custom = useSystemPrompt((state) => state.custom)
+  const setCustom = useSystemPrompt((state) => state.setCustom)
+  const reset = useSystemPrompt((state) => state.reset)
+  const [open, setOpen] = useState(false)
+  const [draft, setDraft] = useState('')
+  return (
+    <>
+      <SettingCell
+        label="系统提示词（高级）"
+        description={
+          custom
+            ? '已自定义（代替官方原句，可能影响回答风味；可随时恢复）'
+            : '默认官方原句：「' + OFFICIAL_SYSTEM_PROMPT + '」'
+        }
+        status={null}
+        action={
+          <Button
+            variant="outlined"
+            size="m"
+            className={styles.cellButton}
+            onClick={() => {
+              setDraft(custom || OFFICIAL_SYSTEM_PROMPT)
+              setOpen(true)
+            }}
+          >
+            编辑
+          </Button>
+        }
+      />
+      {open ? (
+        <Modal
+          title="系统提示词"
+          className={styles.importConfirm}
+          onClose={() => setOpen(false)}
+          footer={
+            <>
+              <Button
+                variant="outlined"
+                size="m"
+                onClick={() => {
+                  reset()
+                  setOpen(false)
+                }}
+              >
+                恢复官方原句
+              </Button>
+              <Button variant="outlined" size="m" onClick={() => setOpen(false)}>
+                {t('cancel')}
+              </Button>
+              <Button
+                variant="outlined"
+                size="m"
+                onClick={() => {
+                  setCustom(draft)
+                  setOpen(false)
+                }}
+              >
+                保存
+              </Button>
+            </>
+          }
+        >
+          <div className={styles.importConfirmText}>
+            官方 chat-demo 的原句是「{OFFICIAL_SYSTEM_PROMPT}」。这里会直接替换它，修改可能影响回答风味（也可能让模型不再按官方风格回答）；留空保存或点「恢复官方原句」即可复原。
+          </div>
+          <textarea
+            value={draft}
+            onChange={(event) => setDraft(event.target.value)}
+            rows={6}
+            style={{
+              width: '100%',
+              boxSizing: 'border-box',
+              marginTop: 12,
+              border: '1px solid #cbd0dd',
+              borderRadius: 10,
+              padding: 10,
+              fontSize: 13,
+              lineHeight: 1.6,
+              fontFamily: 'inherit',
+              background: 'transparent',
+              color: 'inherit',
+              resize: 'vertical',
+            }}
+          />
+        </Modal>
+      ) : null}
     </>
   )
 }

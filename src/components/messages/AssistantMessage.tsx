@@ -258,22 +258,22 @@ export const AssistantMessage = memo(function AssistantMessage({
       {streaming ? null : (
         <div className={styles.bottom}>
           <BranchSwitcher versions={versions} disabled={busy} onSelect={onSelectVersion} />
-          {/* 每条回答都有金币（即使旧回答没有用量记录）；低余额时最后一条变成一碗饭。 */}
-          <IconButton
-            icon={lowBalance ? <UsageBowlIcon size={21} /> : <UsageCoinIcon />}
-            tooltip={
-              !usage
-                ? '这条回答没有用量记录'
-                : lowBalance
-                  ? '余额偏低（低于提醒值）· 本轮用量'
-                  : showUsage
-                    ? '收起本轮用量'
-                    : '本轮用量'
-            }
-            tooltipPlacement="bottom"
-            onClick={() => setShowUsage((value) => !value)}
-          />
           <div className={clsx(styles.actions, isLast && styles.alwaysShow)}>
+            {/* 每条回答都有金币（即使旧回答没有用量记录）；显隐和其他按钮一样：悬停或最后一条。低余额时最后一条变成一碗饭。 */}
+            <IconButton
+              icon={lowBalance ? <UsageBowlIcon size={21} /> : <UsageCoinIcon />}
+              tooltip={
+                !usage
+                  ? '这条回答没有用量记录'
+                  : lowBalance
+                    ? '余额偏低（低于提醒值）· 本轮用量'
+                    : showUsage
+                      ? '收起本轮用量'
+                      : '本轮用量'
+              }
+              tooltipPlacement="bottom"
+              onClick={() => setShowUsage((value) => !value)}
+            />
             {copyText ? <CopyButton text={copyText} /> : null}
             {responseText && !refused ? (
               <ReadAloudButton messageId={message.id} text={responseText} />
