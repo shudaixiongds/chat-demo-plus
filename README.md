@@ -1,5 +1,7 @@
 # Chat Demo Plus
 
+<img src="android/res/mipmap-xxxhdpi/ic_launcher.png" width="96" alt="Chat Demo Plus icon">
+
 基于 [deepseek-ai/chat-demo](https://github.com/deepseek-ai/chat-demo) 的**非官方增强版**：一个直接调用 DeepSeek API 的本地聊天 Web App，外加一个极简 Android WebView 壳。
 
 > 本项目与 DeepSeek（深度求索）官方无关，是基于其 MIT 开源示例的个人修改版。需要自备 DeepSeek API key（在应用设置里填写），调用费用自理。
@@ -70,14 +72,14 @@ NODE_ENV=production pnpm exec rspack build -c rspack.config.ts
 - **联网**：只有 `https://api.deepseek.com`（聊天、文件上传、余额、DeepSeek 在线语音）；另有一个「去充值」外链 `https://platform.deepseek.com/top_up`，只在你点击时用浏览器打开。没有统计、广告或第三方服务器。
 - **数据**：对话与设置都存在手机本地（WebView 的 IndexedDB / localStorage），不会上传到除 DeepSeek API 以外的地方。
 
-当前发布版 **v2.5**（`release/ChatDemoPlus-v2.5.apk`，1,931,247 字节）：
+当前发布版 **v2.6**（`release/ChatDemoPlus-v2.6.apk`，1,943,535 字节）：
 
-- SHA-256：`39024ED71CDF79A4C6DEF92CAF0E13254281ABDB6B3101CEDF107F6642A55074`
+- SHA-256：`050AF6A6AA0B4E141FA6AB11DD608F6684FCD4547B241E1A6BA0256A76811476`
 - 签名证书 SHA-256：`d27b8b4e3f941253e4d77a233ffbea2e5a4a1d6ca997233ed9b3524b75036a5c`（自签，CN=chatdemo, O=local）
 - 正式版已关闭 WebView 调试（不调用 `WebView.setWebContentsDebuggingEnabled`）
 - 壳源码曾请 DeepSeek 官方 App 的 AI 阅读过，结论是行为克制、未发现后门；仅作参考，不是官方认证
 
-核对方法：下载后比对 SHA-256（Windows：`certutil -hashfile ChatDemoPlus-v2.5.apk SHA256`），或用 `apksigner verify --print-certs` 查看签名证书；也可以根据本仓库的源码和 `android/build.ps1` 自行构建（本项目没有 build.gradle，minSdk/target 写在 `android/AndroidManifest.xml`：minSdk 24、target 29，权限只有 INTERNET）。
+核对方法：下载后比对 SHA-256（Windows：`certutil -hashfile ChatDemoPlus-v2.6.apk SHA256`），或用 `apksigner verify --print-certs` 查看签名证书；也可以根据本仓库的源码和 `android/build.ps1` 自行构建（本项目没有 build.gradle，minSdk/target 写在 `android/AndroidManifest.xml`：minSdk 24、target 29，权限只有 INTERNET）。
 
 ## 许可
 
