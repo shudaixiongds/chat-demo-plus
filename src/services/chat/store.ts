@@ -122,6 +122,13 @@ const deletingSessions = new Set<string>()
 const deletionTasks = new Set<Promise<boolean>>()
 const streamFlushes = new Map<string, () => void>()
 let accessSequence = 0
+/** 最近一次删除单轮前的链接快照，用于「撤销」。 */
+type TurnSnapshot = {
+  messageCount: number
+  rootMessageId: string | null | undefined
+  links: { id: string; parentId?: string | null; selectedChildId?: string }[]
+}
+const turnSnapshots = new Map<string, TurnSnapshot>()
 let historyEpoch = 0
 let initTask: Promise<void> | undefined
 const sessionLoads = new Map<string, { promise: Promise<void> }>()
@@ -1272,6 +1279,15 @@ export const deleteTurn = (sessionId: string, userId: string): boolean => {
   if (user.role !== 'user') {
     return false
   }
+  const snapshot: TurnSnapshot = {
+    messageCount: session.messages.length,
+    rootMessageId: session.rootMessageId,
+    links: session.messages.map((m) => ({
+      id: m.id,
+      parentId: m.parentId,
+      selectedChildId: m.selectedChildId,
+    })),
+  }
   const parentId = user.parentId ?? null
   const next = path[index + 2]
   if (!next) {
@@ -1288,6 +1304,7 @@ export const deleteTurn = (sessionId: string, userId: string): boolean => {
       }
     })
     persist(sessionId)
+    turnSnapshots.set(sessionId, snapshot)
     return true
   }
   updateSession(sessionId, (s) => {
@@ -1312,6 +1329,42 @@ export const deleteTurn = (sessionId: string, userId: string): boolean => {
     }
   })
   persist(sessionId)
+  turnSnapshots.set(sessionId, snapshot)
+  return true
+}
+
+/**
+ * 撤销最近一次「删除单轮」：把原来的 parentId / selectedChildId / rootMessageId 恢复回去。
+ * 只在消息数量没变（期间没新增/删除消息）时可用；撤销后快照清空。
+ */
+export const undoDeleteTurn = (sessionId: string): boolean => {
+  if (get().importingHistory || deletingSessions.has(sessionId)) {
+    return false
+  }
+  const snapshot = turnSnapshots.get(sessionId)
+  const original = getSession(sessionId)
+  if (!snapshot || !original || getStreamController(sessionId)) {
+    return false
+  }
+  if (original.messages.length !== snapshot.messageCount) {
+    return false
+  }
+  const links = new Map(snapshot.links.map((link) => [link.id, link]))
+  const messages = original.messages.map((message) => {
+    const link = links.get(message.id)
+    if (!link) {
+      return message
+    }
+    return { ...message, parentId: link.parentId, selectedChildId: link.selectedChildId }
+  })
+  updateSession(sessionId, (session) => ({
+    ...session,
+    messages,
+    rootMessageId: snapshot.rootMessageId,
+    updatedAt: Date.now(),
+  }))
+  persist(sessionId)
+  turnSnapshots.delete(sessionId)
   return true
 }
 

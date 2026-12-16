@@ -4,7 +4,7 @@ import { memo, useLayoutEffect, useRef, useState } from 'react'
 import { useIsMobile } from '../../app/viewport.js'
 import { IconEditOutline16, IconTrashOutline16 } from '../base/icons.js'
 import { getFileViewType, isImage } from '../../services/attachments.js'
-import { deleteTurn, editMessage, editUserContent, retryUpload, useChatStore } from '../../services/chat/store.js'
+import { deleteTurn, editMessage, editUserContent, retryUpload, undoDeleteTurn, useChatStore } from '../../services/chat/store.js'
 import { isFavorite, useFavorites } from '../../services/chat/extras.js'
 import { usePersona } from '../../services/chat/persona.js'
 import { stopReadAloud } from '../../services/speech/readAloud.js'
@@ -12,6 +12,7 @@ import type { UserMessage as UserMessageType } from '../../services/chat/types.j
 import { Button } from '../base/Button.js'
 import { IconButton } from '../base/IconButton.js'
 import { ensureApiKey } from '../settings/settingsDialogState.js'
+import { showToast } from '../base/toastState.js'
 import {
   BranchSwitcher,
   type MessageVersions,
@@ -191,13 +192,20 @@ export const UserMessage = memo(function UserMessage({
                 onClick={() => {
                   if (
                     !window.confirm(
-                      '把这一轮从当前分支上删掉？\n内容和回答会保留在分支树里（可翻回），只是不进上下文。'
+                      '把这一轮从当前分支上删掉？\n内容会保留在旁支里，删掉后几秒内可以点提示条上的「撤销」恢复。'
                     )
                   ) {
                     return
                   }
                   stopReadAloud()
-                  deleteTurn(sessionId, message.id)
+                  if (deleteTurn(sessionId, message.id)) {
+                    showToast('已删除这一轮（内容保留在旁支）', {
+                      label: '撤销',
+                      run: () => {
+                        undoDeleteTurn(sessionId)
+                      },
+                    })
+                  }
                 }}
               />
             </div>

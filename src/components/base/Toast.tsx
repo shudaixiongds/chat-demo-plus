@@ -6,14 +6,27 @@ import styles from './Toast.module.css'
 
 export const Toast = () => {
   const t = useTranslate()
-  const { id, message } = useToast()
+  const { id, message, action } = useToast()
   if (!message) {
     return null
   }
+  const actionButton = action ? (
+    <button
+      type="button"
+      className={styles.action}
+      onClick={() => {
+        useToast.setState({ message: null, action: null })
+        action.run()
+      }}
+    >
+      {action.label}
+    </button>
+  ) : null
   if (typeof message === 'string') {
     return (
       <div key={id} className={styles.toast} role="status">
         {message}
+        {actionButton}
       </div>
     )
   }
@@ -32,6 +45,7 @@ export const Toast = () => {
             {t(message.link.key)}
           </a>
         ) : null}
+        {actionButton}
       </span>
     </div>
   )
