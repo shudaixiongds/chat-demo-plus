@@ -3,18 +3,25 @@ import clsx from 'clsx'
 import { getVisibleMessages } from '../../services/chat/branches.js'
 import * as db from '../../services/chat/db.js'
 import {
+  MODEL,
   removeTrashEntry,
   restoreTrashEntry,
   selectSession,
   useChatStore,
 } from '../../services/chat/store.js'
+import { useDrafts } from '../../services/chat/drafts.js'
+import { useSettings } from '../../services/settings.js'
+import { createLatestReminder } from '../../services/chat/latestReminder.js'
+import { toRequestMessages } from '../../services/chat/reply.js'
+import { OFFICIAL_SYSTEM_PROMPT, readSystemPrompt } from '../../services/chat/systemPrompt.js'
+import { costOf } from '../messages/UsageInfo.js'
 import {
   messageTextOf,
   useExtras,
   useFavorites,
   type FavoriteItem,
 } from '../../services/chat/extras.js'
-import type { Message, Session } from '../../services/chat/types.js'
+import type { Message, Session, UserMessage } from '../../services/chat/types.js'
 import styles from './SessionExtras.module.css'
 
 const excerpt = (text: string, index: number, length: number) => {
@@ -70,6 +77,9 @@ export const ExtrasOverlays = () => {
   }
   if (panel === 'trash') {
     return <TrashOverlay />
+  }
+  if (panel === 'preview') {
+    return <PreviewOverlay />
   }
   return <FavoritesOverlay />
 }
@@ -237,6 +247,25 @@ const TreeOverlay = () => {
     return map
   }, [activeSession])
   const roots = childrenMap.get(null) ?? []
+  const usageStats = useMemo(() => {
+    let count = 0
+    let input = 0
+    let output = 0
+    let cost = 0
+    for (const message of activeSession?.messages ?? []) {
+      if (message.role !== 'assistant' || !message.usage) {
+        continue
+      }
+      count += 1
+      input +=
+        (message.usage.input_tokens ?? 0) +
+        (message.usage.cache_creation_input_tokens ?? 0) +
+        (message.usage.cache_read_input_tokens ?? 0)
+      output += message.usage.output_tokens ?? 0
+      cost += costOf(message.usage)
+    }
+    return { count, input, output, cost }
+  }, [activeSession])
   return (
     <div className={styles.overlay} onClick={closePanel}>
       <div className={styles.dialog} onClick={(event) => event.stopPropagation()}>
@@ -249,6 +278,13 @@ const TreeOverlay = () => {
           </button>
         </div>
         <div className={styles.dialogBody}>
+          {activeSession && usageStats.count > 0 ? (
+            <div className={styles.muted} style={{ marginBottom: 8 }}>
+              本会话合计（含所有分支）：{usageStats.count} 条回答 · 输入{' '}
+              {usageStats.input.toLocaleString()} tokens · 输出 {usageStats.output.toLocaleString()} tokens
+              · 估算 ¥{usageStats.cost.toFixed(2)}
+            </div>
+          ) : null}
           {!activeSession ? (
             <div className={styles.muted}>先打开一个会话。</div>
           ) : roots.length === 0 ? (
@@ -282,7 +318,14 @@ const TreeOverlay = () => {
           >
             回收站（{activeSession?.trash?.length ?? 0}）
           </button>
-          <span className={styles.muted}>删除的轮次收在这里，点进去可以选位置恢复</span>
+          <button
+            type="button"
+            className={styles.tool}
+            onClick={() => useExtras.getState().openPanel('preview')}
+          >
+            这轮我看到了什么
+          </button>
+          <span className={styles.muted}>回收站可挑位置恢复；预览是下次发送时模型看到的上下文</span>
         </div>
       </div>
     </div>
@@ -547,6 +590,155 @@ const TrashOverlay = () => {
                   </div>
                 )
               })}
+            </>
+          )}
+        </div>
+      </div>
+    </div>
+  )
+}
+
+const previewContentText = (content: unknown): string => {
+  if (typeof content === 'string') {
+    return content
+  }
+  if (!Array.isArray(content)) {
+    return ''
+  }
+  return content
+    .map((block) => {
+      if (!block || typeof block !== 'object') {
+        return ''
+      }
+      const b = block as Record<string, unknown>
+      if (b.type === 'text') {
+        return String(b.text ?? '')
+      }
+      if (b.type === 'thinking') {
+        return '（思考，只有停止后继续时才会带当前轮）' + String(b.thinking ?? '')
+      }
+      if (b.type === 'image') {
+        return '（图片附件）'
+      }
+      if (b.type === 'document') {
+        return '（文档附件）'
+      }
+      if (b.type === 'server_tool_use') {
+        return '（服务端工具调用：' + String(b.name ?? '') + '）'
+      }
+      return '（' + String(b.type) + '）'
+    })
+    .filter(Boolean)
+    .join('\n')
+}
+
+/** 「这轮我看到了什么」：用和真正发送相同的转换规则，预览下一次提问会带上的上下文。 */
+const PreviewOverlay = () => {
+  const activeSession = useActiveSession()
+  const draft = useDrafts((state) =>
+    activeSession ? state.drafts.get(activeSession.id) : undefined
+  )
+  const locale = useSettings((state) => state.locale)
+  const location = useSettings((state) => state.location)
+  const thinking = useSettings((state) => state.thinking)
+  const search = useSettings((state) => state.search)
+  const systemPrompt = readSystemPrompt()
+  const reminder = createLatestReminder({ locale, location })
+  const draftText = draft?.text ?? ''
+  const attachmentCount = draft?.attachments.length ?? 0
+  const path = useMemo(
+    () => (activeSession ? getVisibleMessages(activeSession) : []),
+    [activeSession]
+  )
+  const preview = useMemo(() => {
+    if (!activeSession) {
+      return []
+    }
+    const question: UserMessage = {
+      id: '__preview__',
+      role: 'user',
+      content:
+        (draftText || '（你下一条提问——发送时才会确定）') +
+        (attachmentCount > 0 ? `\n（草稿里有 ${attachmentCount} 个附件，发送前才补传）` : ''),
+      files: [],
+      createdAt: 0,
+    }
+    return toRequestMessages(path, question, undefined, false, reminder)
+  }, [activeSession, path, draftText, attachmentCount, reminder])
+  return (
+    <div className={styles.overlay} onClick={closePanel}>
+      <div className={styles.dialog} onClick={(event) => event.stopPropagation()}>
+        <div className={styles.dialogHead}>
+          <div className={styles.dialogTitle}>这轮我看到了什么（下次发送的上下文预览）</div>
+          <button type="button" className={styles.close} onClick={closePanel}>
+            ✕
+          </button>
+        </div>
+        <div className={styles.dialogBody}>
+          {!activeSession ? (
+            <div className={styles.muted}>先打开一个会话。</div>
+          ) : (
+            <>
+              <div className={styles.muted} style={{ marginBottom: 8 }}>
+                {MODEL} · 深度思考{thinking ? '开' : '关'} · 智能搜索{search ? '开' : '关'} · 共{' '}
+                {preview.length} 条消息 · 只是预览，不会发送
+              </div>
+              <div
+                style={{
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 10,
+                  fontSize: 12,
+                  lineHeight: 1.7,
+                }}
+              >
+                <div>
+                  <b>
+                    系统提示词（{systemPrompt === OFFICIAL_SYSTEM_PROMPT ? '官方原句' : '已自定义'}）
+                  </b>
+                  <div
+                    style={{
+                      whiteSpace: 'pre-wrap',
+                      background: '#f6f7fb',
+                      borderRadius: 8,
+                      padding: '6px 8px',
+                      marginTop: 2,
+                    }}
+                  >
+                    {systemPrompt}
+                  </div>
+                </div>
+                {preview.map((message, index) => {
+                  const role = message.role
+                  const label =
+                    role === 'latest_reminder'
+                      ? 'latest_reminder（时间/位置/平台快照，系统注入）'
+                      : role === 'user'
+                        ? index === preview.length - 1
+                          ? '我（下一条提问）'
+                          : '我'
+                        : 'AI'
+                  return (
+                    <div key={index}>
+                      <b>{label}</b>
+                      <div
+                        style={{
+                          whiteSpace: 'pre-wrap',
+                          background: role === 'assistant' ? '#f2f5ff' : '#f6f7fb',
+                          borderRadius: 8,
+                          padding: '6px 8px',
+                          marginTop: 2,
+                        }}
+                      >
+                        {previewContentText(message.content)}
+                      </div>
+                    </div>
+                  )
+                })}
+              </div>
+              <div className={styles.muted} style={{ marginTop: 10 }}>
+                说明：历史轮次的思考不回传（只有停止后「继续」时才带当前轮思考）；被拒绝/失败/空回答的轮次不进上下文；附件在发送前才补传；以上与真正发送用同一套转换规则。
+              </div>
             </>
           )}
         </div>

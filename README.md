@@ -19,6 +19,8 @@
 - **搜索**：本对话搜索（顶栏图标）与全局搜索（侧栏，跨所有会话、所有分支），结果带时间并按时间倒序
 - **收藏**：跨会话收藏任意消息，并能定位到任意分支
 - **每条回答的用量**：点回答操作栏的硬币图标，看该条回答的输入 / 缓存命中 / 未命中 / 输出 tokens、估算费用、上下文占用；刷新按钮后面常驻该回答自己的上下文百分比
+- **会话用量合计**：分支树面板顶部显示本会话所有分支的回答数、输入/输出 tokens 与估算费用
+- **这轮我看到了什么**：分支树面板底部预览下次发送给模型的上下文（系统提示词、历史消息、时间/位置快照、下一条提问），与实际发送用同一套转换规则
 - **朗读**：Android 系统 TTS（长文自动分段排队、可选已安装的 TTS 引擎、长文可读）、DeepSeek 在线语音（可切换）、自动朗读新回复开关（关闭 / 仅当前会话 / 所有会话）
 - **显示**：字号缩放（85%–130%，通过 WebView 的 setTextZoom）、夜间遮罩（0–90% 滑块）
 - **账户余额**：设置里查询余额，并设定「低于 ¥__ 提醒」阈值；低于提醒值时主界面提示一次（可叉掉），之后最后一条回答的小硬币变成一碗饭 🍚，余额回到提醒值以上恢复硬币
@@ -78,14 +80,14 @@ NODE_ENV=production pnpm exec rspack build -c rspack.config.ts
 - **联网**：只有 `https://api.deepseek.com`（聊天、文件上传、余额、DeepSeek 在线语音）；另有一个「去充值」外链 `https://platform.deepseek.com/top_up`，只在你点击时用浏览器打开。没有统计、广告或第三方服务器。
 - **数据**：对话与设置都存在手机本地（WebView 的 IndexedDB / localStorage），不会上传到除 DeepSeek API 以外的地方。
 
-当前发布版 **v3.6**（`release/ChatDemoPlus-v3.6.apk`，1,951,727 字节）：
+当前发布版 **v3.7**（`release/ChatDemoPlus-v3.7.apk`，1,951,727 字节）：
 
-- SHA-256：`97AA17CD83D7D533D35C4DD12C9572E7CAEBDAD5DDB0ACAFDF28948255252DE5`
+- SHA-256：`11EA1CAF35B84F36CBD6BA60D4323025DB1927444BBB3F904F16367CFEC01FA5`
 - 签名证书 SHA-256：`d27b8b4e3f941253e4d77a233ffbea2e5a4a1d6ca997233ed9b3524b75036a5c`（自签，CN=chatdemo, O=local）
 - 正式版已关闭 WebView 调试（不调用 `WebView.setWebContentsDebuggingEnabled`）
 - 壳源码曾请 DeepSeek 官方 App 的 AI 阅读过，结论是行为克制、未发现后门；仅作参考，不是官方认证
 
-核对方法：下载后比对 SHA-256（Windows：`certutil -hashfile ChatDemoPlus-v3.6.apk SHA256`），或用 `apksigner verify --print-certs` 查看签名证书；也可以根据本仓库的源码和 `android/build.ps1` 自行构建（本项目没有 build.gradle，minSdk/target 写在 `android/AndroidManifest.xml`：minSdk 24、target 29，权限只有 INTERNET）。
+核对方法：下载后比对 SHA-256（Windows：`certutil -hashfile ChatDemoPlus-v3.7.apk SHA256`），或用 `apksigner verify --print-certs` 查看签名证书；也可以根据本仓库的源码和 `android/build.ps1` 自行构建（本项目没有 build.gradle，minSdk/target 写在 `android/AndroidManifest.xml`：minSdk 24、target 29，权限只有 INTERNET）。
 
 ### 发布签名与升级
 

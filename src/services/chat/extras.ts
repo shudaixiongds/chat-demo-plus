@@ -1,7 +1,7 @@
 import { create } from 'zustand'
 import type { Message } from './types.js'
 
-export type ExtrasPanel = 'tree' | 'trash' | 'search' | 'search-session' | 'favorites' | null
+export type ExtrasPanel = 'tree' | 'trash' | 'preview' | 'search' | 'search-session' | 'favorites' | null
 
 export type FocusTarget = { sessionId: string; messageId: string; nonce: number }
 
