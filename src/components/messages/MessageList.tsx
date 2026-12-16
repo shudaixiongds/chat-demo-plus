@@ -34,6 +34,9 @@ import styles from './MessageList.module.css'
 /** 距底部小于该值时视为在底部，流式内容增长时跟随 */
 const STICKY_THRESHOLD = 40
 const EMPTY_VERSIONS: MessageVersions = { ids: [], index: -1 }
+/** 大对话首屏只渲染最近这么多条，往上加载更多（避免几千条消息一次塞满 DOM 卡死）。 */
+const RENDER_INITIAL_MESSAGES = 40
+const RENDER_MORE_MESSAGES = 80
 
 /** 跳转箭头：单/双箭头（up 时朝上）；细线条、小尺寸，尽量不挡字。 */
 const JumpChevron = ({ double = false, up = false }: { double?: boolean; up?: boolean }) => (
@@ -74,6 +77,12 @@ export const MessageList = ({
   const scrollTopRef = useRef(0)
   const restoreScrollRef = useRef<{ messageId: string; top: number } | null>(null)
   const messages = getVisibleMessages(session)
+  const [windowSize, setWindowSize] = useState(RENDER_INITIAL_MESSAGES)
+  useEffect(() => {
+    setWindowSize(RENDER_INITIAL_MESSAGES)
+  }, [session.id])
+  const windowStart = Math.max(0, messages.length - windowSize)
+  const renderedMessages = windowStart > 0 ? messages.slice(windowStart) : messages
   const [previousVersions, setPreviousVersions] = useState(() =>
     buildMessageVersions(session, new Map())
   )
@@ -161,8 +170,14 @@ export const MessageList = ({
       stickyRef.current = false
       target.scrollIntoView({ block: 'center', behavior: 'smooth' })
       pendingFocusScroll.current = null
+      return
     }
-  }, [session])
+    // 目标还没渲染（窗口化只渲染了最近一段）：把窗口撑到包含它，再滚过去。
+    const index = messages.findIndex((message) => message.id === pending.messageId)
+    if (index >= 0 && index < windowStart) {
+      setWindowSize((value) => Math.max(value, messages.length - index + 4))
+    }
+  }, [session, windowStart, messages])
 
   // 左侧四个跳转按钮：上一轮 / 下一轮（用户消息）、回顶、回底
   const jumpTurn = (direction: -1 | 1) => {
@@ -197,6 +212,18 @@ export const MessageList = ({
     if (target) {
       stickyRef.current = false
       target.scrollIntoView({ block: 'start', behavior: 'smooth' })
+      return
+    }
+    // 上一轮在还没渲染的更早消息里：扩大窗口并滚过去。
+    if (direction < 0 && windowStart > 0) {
+      for (let i = windowStart - 1; i >= 0; i -= 1) {
+        if (messages[i]?.role === 'user') {
+          setWindowSize((value) => Math.max(value, messages.length - i + 4))
+          pendingFocusScroll.current = { messageId: messages[i].id, nonce: 0 }
+          stickyRef.current = false
+          return
+        }
+      }
     }
   }
 
@@ -369,15 +396,35 @@ export const MessageList = ({
       <div ref={isMobile ? undefined : scrollRef} className={styles.container}>
         <div ref={isMobile ? scrollRef : undefined} className={styles.scroll}>
           <div ref={contentRef} className={styles.column}>
-            {messages.map((message, index) =>
-              message.role === 'user' ? (
+            {windowStart > 0 ? (
+              <button
+                type="button"
+                onClick={() => setWindowSize((value) => value + RENDER_MORE_MESSAGES)}
+                style={{
+                  display: 'block',
+                  margin: '0 auto 16px',
+                  padding: '6px 14px',
+                  border: '1px solid var(--dsw-alias-border-l2, #ccc)',
+                  borderRadius: 999,
+                  background: 'transparent',
+                  color: 'var(--dsw-alias-label-secondary, #666)',
+                  fontSize: 12,
+                  cursor: 'pointer',
+                }}
+              >
+                显示更早的 {windowStart} 条消息
+              </button>
+            ) : null}
+            {renderedMessages.map((message, index) => {
+              const absoluteIndex = windowStart + index
+              return message.role === 'user' ? (
                 <UserMessage
                   key={message.id}
                   sessionId={session.id}
                   message={message}
                   retryUploadId={uploadRetryId}
-                  isFirst={index === 0}
-                  isLast={index === lastIndex || index === lastIndex - 1}
+                  isFirst={absoluteIndex === 0}
+                  isLast={absoluteIndex === lastIndex || absoluteIndex === lastIndex - 1}
                   busy={streaming}
                   versions={versions.get(message.id) ?? EMPTY_VERSIONS}
                   onSelectVersion={selectVersion}
@@ -394,14 +441,14 @@ export const MessageList = ({
                   key={message.id}
                   sessionId={session.id}
                   message={message}
-                  isLast={index === lastIndex}
-                  streaming={streaming && index === lastIndex}
+                  isLast={absoluteIndex === lastIndex}
+                  streaming={streaming && absoluteIndex === lastIndex}
                   busy={streaming}
                   versions={versions.get(message.id) ?? EMPTY_VERSIONS}
                   onSelectVersion={selectVersion}
                 />
               )
-            )}
+            })}
           </div>
         </div>
         {footer}
