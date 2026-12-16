@@ -103,6 +103,10 @@ const SettingsContent = ({
   const isMobile = useIsMobile()
   // 打开时按调用方指定的分组选中，之后在弹窗内切换
   const [section, setSection] = useState(() => useSettingsDialog.getState().section)
+  // 手机上是「分组菜单 → 详细页」；桌面仍是左侧分组栏。缺 API Key 打开时直接进数据管理。
+  const [mobileSection, setMobileSection] = useState<SettingsSection | null>(() =>
+    isMobile && useSettingsDialog.getState().section === 'data' ? 'data' : null
+  )
   // 切换分组不丢失正在输入的 API Key
   const apiKeyEditor = useApiKeyEditor()
   const historyDelete = useHistoryDelete()
@@ -122,58 +126,93 @@ const SettingsContent = ({
           }
         }}
       >
-        <div role="tablist" className={styles.navigation}>
-          {sections.map((item) => (
-            <button
-              key={item.value}
-              type="button"
-              role="tab"
-              aria-selected={section === item.value}
-              className={clsx(styles.navItem, section === item.value && styles.navItemActive)}
-              onClick={() => setSection(item.value)}
-            >
-              {item.icon}
-              {t(item.label)}
-            </button>
-          ))}
-        </div>
-        <div role="tabpanel" className={styles.content}>
-          {section === 'general' ? (
-            <>
-              <ThemeSetting />
-              <DisplaySetting />
-              <PersonaSetting />
-              <LocaleSetting />
-              <BalanceSetting />
-              <LocationSetting />
-            </>
-          ) : section === 'voice' ? (
-            <>
-              <TtsVoiceSetting />
-              <TtsEngineSetting />
-              <SystemVoiceSetting />
-              <AutoReadSetting />
-              <SystemTtsSetting />
-            </>
-          ) : section === 'advanced' ? (
-            <>
-              <SystemPromptSetting />
-              <ManualSetting />
-              <AboutSetting />
-            </>
-          ) : (
-            <>
-              <ApiKeyField editor={apiKeyEditor} />
-              <ImportHistory historyImport={historyImport} disabled={historyBusy} />
-              <ExportHistory disabled={historyBusy} />
-              <ExportSessionSetting />
-              <SettingsBackupSetting disabled={historyBusy} />
-              <BackupSetting disabled={historyBusy} />
-              <DangerZone historyDelete={historyDelete} disabled={historyBusy} />
-              {isMobile ? <ApiKeyConfirm editor={apiKeyEditor} /> : null}
-            </>
-          )}
-        </div>
+        {isMobile && mobileSection === null ? (
+          <div className={styles.mobileMenu}>
+            {sections.map((item) => (
+              <button
+                key={item.value}
+                type="button"
+                className={styles.mobileMenuItem}
+                onClick={() => {
+                  setSection(item.value)
+                  setMobileSection(item.value)
+                }}
+              >
+                {item.icon}
+                <span>{t(item.label)}</span>
+              </button>
+            ))}
+          </div>
+        ) : (
+          <>
+            {!isMobile ? (
+              <div role="tablist" className={styles.navigation}>
+                {sections.map((item) => (
+                  <button
+                    key={item.value}
+                    type="button"
+                    role="tab"
+                    aria-selected={section === item.value}
+                    className={clsx(
+                      styles.navItem,
+                      section === item.value && styles.navItemActive
+                    )}
+                    onClick={() => setSection(item.value)}
+                  >
+                    {item.icon}
+                    {t(item.label)}
+                  </button>
+                ))}
+              </div>
+            ) : null}
+            <div role="tabpanel" className={styles.content}>
+              {isMobile ? (
+                <button
+                  type="button"
+                  className={styles.mobileBack}
+                  onClick={() => setMobileSection(null)}
+                >
+                  ← 返回
+                </button>
+              ) : null}
+              {section === 'general' ? (
+                <>
+                  <ThemeSetting />
+                  <DisplaySetting />
+                  <PersonaSetting />
+                  <LocaleSetting />
+                  <BalanceSetting />
+                  <LocationSetting />
+                </>
+              ) : section === 'voice' ? (
+                <>
+                  <TtsVoiceSetting />
+                  <TtsEngineSetting />
+                  <SystemVoiceSetting />
+                  <AutoReadSetting />
+                  <SystemTtsSetting />
+                </>
+              ) : section === 'advanced' ? (
+                <>
+                  <SystemPromptSetting />
+                  <ManualSetting />
+                  <AboutSetting />
+                </>
+              ) : (
+                <>
+                  <ApiKeyField editor={apiKeyEditor} />
+                  <ImportHistory historyImport={historyImport} disabled={historyBusy} />
+                  <ExportHistory disabled={historyBusy} />
+                  <ExportSessionSetting />
+                  <SettingsBackupSetting disabled={historyBusy} />
+                  <BackupSetting disabled={historyBusy} />
+                  <DangerZone historyDelete={historyDelete} disabled={historyBusy} />
+                  {isMobile ? <ApiKeyConfirm editor={apiKeyEditor} /> : null}
+                </>
+              )}
+            </div>
+          </>
+        )}
       </Modal>
       {historyImport.file ? <ImportConfirm historyImport={historyImport} /> : null}
       {historyDelete.opened ? <DeleteAllConfirm historyDelete={historyDelete} /> : null}
