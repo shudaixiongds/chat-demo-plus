@@ -5,6 +5,7 @@ import { duplicateRoundsAsSession } from '../../services/chat/store.js'
 import { getVisibleMessages } from '../../services/chat/branches.js'
 import { messageTextOf } from '../../services/chat/extras.js'
 import { saveFile } from '../../services/download.js'
+import { createId } from '../../utils/id.js'
 import type { Message, Session } from '../../services/chat/types.js'
 import styles from './SessionExportDialog.module.css'
 
@@ -57,6 +58,38 @@ const buildSelectedMarkdown = (session: Session, selected: Set<string>): string 
     i += 1
   }
   return lines.join('\n')
+}
+
+/** 把选中的轮次拼成一条独立会话（新 id），用于导出 DeepSeek 官方格式 ZIP。 */
+const buildSelectedSession = (session: Session, selected: Set<string>): Session | null => {
+  const path = getVisibleMessages(session)
+  const flat: Message[] = []
+  for (let i = 0; i + 1 < path.length; i += 1) {
+    const user = path[i]
+    const reply = path[i + 1]
+    if (user.role !== 'user' || reply?.role !== 'assistant' || !selected.has(user.id)) {
+      continue
+    }
+    flat.push({ ...user, id: createId(), parentId: null, selectedChildId: undefined })
+    flat.push({ ...reply, id: createId(), parentId: null, selectedChildId: undefined })
+    i += 1
+  }
+  if (flat.length === 0) {
+    return null
+  }
+  for (let i = 0; i < flat.length; i += 1) {
+    flat[i].parentId = i === 0 ? null : flat[i - 1].id
+    flat[i].selectedChildId = i + 1 < flat.length ? flat[i + 1].id : undefined
+  }
+  const now = Date.now()
+  return {
+    id: createId(),
+    title: (session.title || '对话') + '（节选）',
+    createdAt: now,
+    updatedAt: now,
+    messages: flat,
+    rootMessageId: flat[0].id,
+  }
 }
 
 const buildAllMarkdown = (session: Session): string => {
@@ -140,6 +173,23 @@ export const SessionExportDialog = ({
       setBusy(false)
     }
   }
+  const exportSelectedZip = async () => {
+    if (selected.size === 0) {
+      return
+    }
+    setBusy(true)
+    try {
+      const part = buildSelectedSession(session, selected)
+      if (!part) {
+        return
+      }
+      const { exportArchive } = await import('../../services/chat/history/exportArchive.js')
+      const blob = await exportArchive([part])
+      await saveFile(blob, sanitizeName(session.title) + '_节选.zip', 'application/zip')
+    } finally {
+      setBusy(false)
+    }
+  }
   const exportAllMarkdown = async () => {
     setBusy(true)
     try {
@@ -199,6 +249,14 @@ export const SessionExportDialog = ({
           <Button
             size="m"
             variant="outlined"
+            disabled={selected.size === 0 || busy}
+            onClick={() => void exportSelectedZip()}
+          >
+            导出所选 ZIP（DeepSeek 格式）
+          </Button>
+          <Button
+            size="m"
+            variant="outlined"
             disabled={busy}
             onClick={() => void exportAllMarkdown()}
           >
@@ -217,6 +275,14 @@ export const SessionExportDialog = ({
     >
       <div className={styles.hint}>
         当前分支共 {rounds.length} 轮问答；勾选要带走的轮次。「新建对话」会把这些轮次复制成一个新会话，原对话不动。
+      </div>
+      <div className={styles.note}>
+        <b>格式怎么选：</b>
+        <br />· <b>ZIP（DeepSeek 官方格式）</b>：能导入本 App（导入历史选「仅添加」）、RikkaHub、官方
+        chat-demo；全部对话的 ZIP 在 设置 → 数据管理 → 导出所有历史对话。
+        <br />· <b>Markdown</b>：给人读、贴笔记、发给别人，不能导回任何 App。
+        <br />· <b>JSON</b>：本 App 的完整原始结构（含分支/思考），用于备份或程序处理，不是 DeepSeek
+        导入格式。
       </div>
       <div className={styles.toolbar}>
         <Button
