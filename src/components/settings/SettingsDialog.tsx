@@ -44,6 +44,7 @@ import {
 import { useBalance } from '../../services/balance.js'
 import { avatarFromFile, usePersona } from '../../services/chat/persona.js'
 import { OFFICIAL_SYSTEM_PROMPT, useSystemPrompt } from '../../services/chat/systemPrompt.js'
+import { useCompressSettings, type CompressMode } from '../../services/chat/compression.js'
 import { saveFile } from '../../services/download.js'
 import { SessionExportDialog } from '../session/SessionExportDialog.js'
 import { regionCodes, getRegionName, provinces } from '../../services/location.js'
@@ -194,6 +195,7 @@ const SettingsContent = ({
                 </>
               ) : section === 'advanced' ? (
                 <>
+                  <CompressionSetting />
                   <SystemPromptSetting />
                   <ManualSetting />
                   <AboutSetting />
@@ -1259,6 +1261,86 @@ const PersonaSetting = () => {
             avatar={persona.aiAvatar}
             onPick={(file) => pickAvatar('aiAvatar', file)}
             onClear={() => persona.setField('aiAvatar', '')}
+          />
+        }
+      />
+    </>
+  )
+}
+
+/** 上下文压缩设置：默认无感自动，但阈值/保留轮次留空时不会自动压。 */
+const CompressionSetting = () => {
+  const mode = useCompressSettings((state) => state.mode)
+  const threshold = useCompressSettings((state) => state.threshold)
+  const keep = useCompressSettings((state) => state.keep)
+  const setMode = useCompressSettings((state) => state.setMode)
+  const setThreshold = useCompressSettings((state) => state.setThreshold)
+  const setKeep = useCompressSettings((state) => state.setKeep)
+  return (
+    <>
+      <SettingCell
+        label="压缩上下文"
+        description="聊长了把前面的对话压成一张「前情提要」卡（旧消息全部保留在分支树里）。手动入口：分支树面板底部 →「压缩上下文」。到 90% 会弹一次提醒。"
+        status={null}
+        action={null}
+      />
+      <SettingCell
+        label="压缩方式"
+        description={
+          mode === 'auto'
+            ? '无感自动：填了阈值和保留轮次后，回答完成时自动压'
+            : '自己操作：到分支树底部点「压缩上下文」，自己勾保留哪些轮'
+        }
+        status={null}
+        action={
+          <Select
+            ariaLabel="压缩方式"
+            value={mode}
+            options={[
+              { value: 'auto', label: '无感自动' },
+              { value: 'manual', label: '自己操作' },
+            ]}
+            onChange={(value) => setMode(value as CompressMode)}
+          />
+        }
+      />
+      <SettingCell
+        label="自动压缩阈值"
+        description="到了这个上下文百分比就自动压一次（留空 = 不自动压缩）。默认空，聊到 90% 会提示。"
+        status={null}
+        action={
+          <input
+            type="number"
+            min={1}
+            max={99}
+            value={threshold === null ? '' : threshold}
+            placeholder="空 = 不自动"
+            aria-label="自动压缩阈值"
+            style={{ width: 96 }}
+            onChange={(event) => {
+              const raw = event.target.value
+              setThreshold(raw.trim() === '' ? null : Number(raw))
+            }}
+          />
+        }
+      />
+      <SettingCell
+        label="自动压缩保留轮次"
+        description="自动压缩时最近 N 轮不压（留空 = 不限制，全部保留，自动压缩不会发生）。手动压缩时默认勾选最近 N 轮。"
+        status={null}
+        action={
+          <input
+            type="number"
+            min={0}
+            max={999}
+            value={keep === null ? '' : keep}
+            placeholder="空 = 不限制"
+            aria-label="自动压缩保留轮次"
+            style={{ width: 96 }}
+            onChange={(event) => {
+              const raw = event.target.value
+              setKeep(raw.trim() === '' ? null : Number(raw))
+            }}
           />
         }
       />

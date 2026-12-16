@@ -4,11 +4,18 @@ import { getVisibleMessages } from '../../services/chat/branches.js'
 import * as db from '../../services/chat/db.js'
 import {
   MODEL,
+  applyCompression,
   removeTrashEntry,
   restoreTrashEntry,
   selectSession,
   useChatStore,
 } from '../../services/chat/store.js'
+import {
+  collectCompressRounds,
+  generateSummary,
+  priorSummaryOf,
+  useCompressSettings,
+} from '../../services/chat/compression.js'
 import { useDrafts } from '../../services/chat/drafts.js'
 import { useSettings } from '../../services/settings.js'
 import { createLatestReminder } from '../../services/chat/latestReminder.js'
@@ -80,6 +87,9 @@ export const ExtrasOverlays = () => {
   }
   if (panel === 'preview') {
     return <PreviewOverlay />
+  }
+  if (panel === 'compress') {
+    return <CompressOverlay />
   }
   return <FavoritesOverlay />
 }
@@ -325,7 +335,14 @@ const TreeOverlay = () => {
           >
             这轮我看到了什么
           </button>
-          <span className={styles.muted}>回收站可挑位置恢复；预览是下次发送时模型看到的上下文</span>
+          <button
+            type="button"
+            className={styles.tool}
+            onClick={() => useExtras.getState().openPanel('compress')}
+          >
+            压缩上下文
+          </button>
+          <span className={styles.muted}>回收站可恢复；预览下次发送内容；压缩把旧轮次压成摘要（旧内容保留在分支树）</span>
         </div>
       </div>
     </div>
@@ -373,7 +390,7 @@ const TreeNode = ({
           onClick={() => useExtras.getState().requestFocus(sessionId, message.id)}
         >
           <span className={clsx(styles.role, message.role === 'assistant' && styles.roleAi)}>
-            {message.role === 'user' ? '我' : 'AI'}
+            {message.role === 'user' ? '我' : message.role === 'assistant' && message.summary ? '摘要' : 'AI'}
           </span>
           <span className={styles.nodeText}>{text || '（图片/空）'}</span>
           {children.length > 1 ? <span className={styles.badge}>{children.length} 支</span> : null}
@@ -650,6 +667,18 @@ const PreviewOverlay = () => {
     () => (activeSession ? getVisibleMessages(activeSession) : []),
     [activeSession]
   )
+  let summaryText = ''
+  for (const message of path) {
+    if (message.role === 'assistant' && message.summary) {
+      summaryText = message.blocks
+        .map((block) => (block.type === 'text' ? block.text : ''))
+        .filter(Boolean)
+        .join('\n')
+    }
+  }
+  const fullSystem = summaryText
+    ? systemPrompt + '\n\n【此前对话的摘要（上下文已压缩，供继续对话参考）】\n' + summaryText
+    : systemPrompt
   const preview = useMemo(() => {
     if (!activeSession) {
       return []
@@ -694,7 +723,8 @@ const PreviewOverlay = () => {
               >
                 <div>
                   <b>
-                    系统提示词（{systemPrompt === OFFICIAL_SYSTEM_PROMPT ? '官方原句' : '已自定义'}）
+                    系统提示词（{systemPrompt === OFFICIAL_SYSTEM_PROMPT ? '官方原句' : '已自定义'}
+                    {summaryText ? ' + 前情提要' : ''}）
                   </b>
                   <div
                     style={{
@@ -705,7 +735,7 @@ const PreviewOverlay = () => {
                       marginTop: 2,
                     }}
                   >
-                    {systemPrompt}
+                    {fullSystem}
                   </div>
                 </div>
                 {preview.map((message, index) => {
@@ -738,6 +768,225 @@ const PreviewOverlay = () => {
               </div>
               <div className={styles.muted} style={{ marginTop: 10 }}>
                 说明：历史轮次的思考不回传（只有停止后「继续」时才带当前轮思考）；被拒绝/失败/空回答的轮次不进上下文；附件在发送前才补传；以上与真正发送用同一套转换规则。
+              </div>
+            </>
+          )}
+        </div>
+      </div>
+    </div>
+  )
+}
+
+/** 手动压缩上下文：勾选要原样保留的轮次，其余交给模型压成「前情提要」。 */
+const CompressOverlay = () => {
+  const activeSession = useActiveSession()
+  const path = useMemo(
+    () => (activeSession ? getVisibleMessages(activeSession) : []),
+    [activeSession]
+  )
+  const rounds = useMemo(() => collectCompressRounds(path), [path])
+  const keepSetting = useCompressSettings((state) => state.keep)
+  const [selected, setSelected] = useState<Set<string>>(() => {
+    const initial = collectCompressRounds(activeSession ? getVisibleMessages(activeSession) : [])
+    return new Set(
+      keepSetting !== null
+        ? initial.slice(-keepSetting).map((round) => round.userId)
+        : initial.map((round) => round.userId)
+    )
+  })
+  const [phase, setPhase] = useState<'pick' | 'summary'>('pick')
+  const [summaryText, setSummaryText] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const toSummarize = rounds.filter((round) => !selected.has(round.userId))
+  const priorText = priorSummaryOf(path)
+  const toggle = (id: string) =>
+    setSelected((previous) => {
+      const next = new Set(previous)
+      if (next.has(id)) {
+        next.delete(id)
+      } else {
+        next.add(id)
+      }
+      return next
+    })
+  const generate = async () => {
+    if (toSummarize.length === 0) {
+      return
+    }
+    setBusy(true)
+    setError('')
+    try {
+      const text = await generateSummary(
+        toSummarize.map((round) => ({ question: round.question, answer: round.answer })),
+        priorText
+      )
+      setSummaryText(text)
+      setPhase('summary')
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '摘要生成失败')
+    } finally {
+      setBusy(false)
+    }
+  }
+  const confirm = () => {
+    if (!activeSession || !summaryText.trim()) {
+      return
+    }
+    if (applyCompression(activeSession.id, summaryText.trim(), [...selected])) {
+      closePanel()
+    } else {
+      setError('压缩失败（可能正在生成回复或正在导入）')
+    }
+  }
+  return (
+    <div className={styles.overlay} onClick={closePanel}>
+      <div className={styles.dialog} onClick={(event) => event.stopPropagation()}>
+        <div className={styles.dialogHead}>
+          <div className={styles.dialogTitle}>压缩上下文（旧内容全部保留在分支树里）</div>
+          <button type="button" className={styles.close} onClick={closePanel}>
+            ✕
+          </button>
+        </div>
+        <div className={styles.dialogBody}>
+          {!activeSession ? (
+            <div className={styles.muted}>先打开一个会话。</div>
+          ) : phase === 'pick' ? (
+            <>
+              <div className={styles.muted} style={{ marginBottom: 8, lineHeight: 1.7 }}>
+                勾选要<strong>原样保留</strong>的轮次；没勾的会交给模型压成摘要。旧消息一条都不会删，会在分支树里多出一条「压缩前」的分支可随时切回。
+                {priorText ? ' 已有前情提要，会把旧提要一起带入新摘要。' : ''}
+              </div>
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 8,
+                  marginBottom: 8,
+                  fontSize: 12,
+                }}
+              >
+                <button
+                  type="button"
+                  className={styles.tool}
+                  onClick={() => setSelected(new Set(rounds.map((round) => round.userId)))}
+                >
+                  全选
+                </button>
+                <button
+                  type="button"
+                  className={styles.tool}
+                  onClick={() => setSelected(new Set())}
+                >
+                  全不选
+                </button>
+                <span className={styles.muted}>
+                  共 {rounds.length} 轮 · 保留 {selected.size} · 待摘要 {toSummarize.length}
+                </span>
+              </div>
+              {rounds.length === 0 ? (
+                <div className={styles.muted}>当前分支没有可压缩的完整问答轮次。</div>
+              ) : (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                  {rounds.map((round, index) => (
+                    <label
+                      key={round.userId}
+                      style={{
+                        display: 'flex',
+                        alignItems: 'flex-start',
+                        gap: 8,
+                        fontSize: 12,
+                        lineHeight: 1.6,
+                        padding: '5px 4px',
+                        cursor: 'pointer',
+                      }}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={selected.has(round.userId)}
+                        onChange={() => toggle(round.userId)}
+                        style={{ marginTop: 3 }}
+                      />
+                      <span>
+                        <b>{index + 1}.</b> 我：{round.question.replace(/\s+/g, ' ').slice(0, 60) || '（图片/空）'}
+                        <br />
+                        AI：{round.answer.replace(/\s+/g, ' ').slice(0, 60) || '（无文字内容）'}
+                      </span>
+                    </label>
+                  ))}
+                </div>
+              )}
+              {error ? (
+                <div style={{ color: '#c0392b', fontSize: 12, marginTop: 8 }}>{error}</div>
+              ) : null}
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 12 }}>
+                <button type="button" className={styles.tool} onClick={closePanel}>
+                  取消
+                </button>
+                <button
+                  type="button"
+                  className={styles.searchBtn}
+                  disabled={toSummarize.length === 0 || busy}
+                  onClick={() => void generate()}
+                >
+                  {busy ? '生成摘要中…' : `生成摘要（${toSummarize.length} 轮）`}
+                </button>
+                {toSummarize.length === 0 ? (
+                  <span className={styles.muted}>至少留 1 轮不勾选，否则没东西可压</span>
+                ) : null}
+              </div>
+            </>
+          ) : (
+            <>
+              <div className={styles.muted} style={{ marginBottom: 8 }}>
+                摘要已生成，可以修改。确认后会建立新的「压缩分支」；原来那条分支还在分支树里。
+              </div>
+              <textarea
+                value={summaryText}
+                onChange={(event) => setSummaryText(event.target.value)}
+                rows={12}
+                style={{
+                  width: '100%',
+                  boxSizing: 'border-box',
+                  border: '1px solid #cbd0dd',
+                  borderRadius: 10,
+                  padding: 10,
+                  fontSize: 13,
+                  lineHeight: 1.6,
+                  fontFamily: 'inherit',
+                  background: 'transparent',
+                  color: 'inherit',
+                  resize: 'vertical',
+                }}
+              />
+              {error ? (
+                <div style={{ color: '#c0392b', fontSize: 12, marginTop: 8 }}>{error}</div>
+              ) : null}
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 12 }}>
+                <button
+                  type="button"
+                  className={styles.tool}
+                  onClick={() => setPhase('pick')}
+                  disabled={busy}
+                >
+                  返回重选
+                </button>
+                <button
+                  type="button"
+                  className={styles.tool}
+                  onClick={() => void generate()}
+                  disabled={busy || toSummarize.length === 0}
+                >
+                  {busy ? '重新生成中…' : '重新生成'}
+                </button>
+                <button
+                  type="button"
+                  className={styles.searchBtn}
+                  disabled={busy || !summaryText.trim()}
+                  onClick={confirm}
+                >
+                  确认压缩
+                </button>
               </div>
             </>
           )}

@@ -87,6 +87,8 @@ export type AssistantMessage = MessageBranch & {
   latestReminder?: string
   /** 是否允许作为续写前缀；仍需满足回复状态与内容限制。 */
   prefix: boolean
+  /** 压缩上下文生成的「前情提要」卡；会附在系统提示词后，本身不按普通回答回传。 */
+  summary?: boolean
   status: ReplyStatus
   /** 可识别的内容块按接收顺序排列；续写产生的块追加在已有块之后 */
   blocks: ReplyBlock[]

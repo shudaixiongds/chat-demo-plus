@@ -1072,11 +1072,30 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
           initial.thinking ?? false,
           latestReminder
         )
+        // 当前分支如果有「前情提要」卡，把它附在系统提示词后面（摘要本身不作为普通回答回传）。
+        const summarySession = getSession(sessionId)
+        const summaryMessage = summarySession
+          ? getVisibleMessages(summarySession).find(
+              (message): message is AssistantMessage =>
+                message.role === 'assistant' && !!message.summary
+            )
+          : undefined
+        const summaryText = summaryMessage
+          ? summaryMessage.blocks
+              .map((block) => (block.type === 'text' ? block.text : ''))
+              .filter(Boolean)
+              .join('\n')
+              .trim()
+          : ''
+        const baseSystem = readSystemPrompt()
+        const system = summaryText
+          ? baseSystem + '\n\n【此前对话的摘要（上下文已压缩，供继续对话参考）】\n' + summaryText
+          : baseSystem
         const events = streamMessage(
           useSettings.getState().apiKey ?? '',
           {
             model: initial.model ?? MODEL,
-            system: readSystemPrompt(),
+            system,
             messages,
             thinking: { type: initial.thinking ? 'enabled' : 'disabled' },
             safety_check: SAFETY_CHECK,
@@ -1582,4 +1601,72 @@ export const openManualSession = (): string | null => {
   }))
   persist(id)
   return id
+}
+
+/**
+ * 上下文压缩：把当前分支的旧轮次压成一张「前情提要」卡（新的压缩分支），
+ * 勾选的轮次原样保留；旧分支一条都不删，留在分支树里可随时切回。
+ * 新分支里复制的旧回答会去掉 usage（用量留在旧分支），避免旧的上下文%继续误导。
+ */
+export const applyCompression = (
+  sessionId: string,
+  summaryText: string,
+  keepUserIds: string[]
+): boolean => {
+  if (get().importingHistory || deletingSessions.has(sessionId)) {
+    return false
+  }
+  const original = getSession(sessionId)
+  if (!original || getStreamController(sessionId)) {
+    return false
+  }
+  const session = normalizeSession(original)
+  const path = getVisibleMessages(session)
+  const keep = new Set(keepUserIds)
+  const now = Date.now()
+  const summary: AssistantMessage = {
+    id: createId(),
+    role: 'assistant',
+    createdAt: now,
+    model: MODEL,
+    thinking: false,
+    search: false,
+    prefix: false,
+    status: 'done',
+    blocks: [{ type: 'text', text: summaryText }],
+    summary: true,
+    parentId: null,
+    selectedChildId: undefined,
+  }
+  const flat: Message[] = [summary]
+  for (let i = 0; i + 1 < path.length; i += 1) {
+    const user = path[i]
+    const reply = path[i + 1]
+    if (user.role !== 'user' || reply?.role !== 'assistant' || reply.summary) {
+      continue
+    }
+    if (keep.has(user.id)) {
+      flat.push({ ...user, id: createId(), parentId: null, selectedChildId: undefined })
+      flat.push({
+        ...reply,
+        id: createId(),
+        usage: undefined,
+        parentId: null,
+        selectedChildId: undefined,
+      })
+    }
+    i += 1
+  }
+  for (let i = 0; i < flat.length; i += 1) {
+    flat[i].parentId = i === 0 ? null : flat[i - 1].id
+    flat[i].selectedChildId = i + 1 < flat.length ? flat[i + 1].id : undefined
+  }
+  updateSession(sessionId, (s) => ({
+    ...s,
+    messages: [...s.messages, ...flat],
+    rootMessageId: summary.id,
+    updatedAt: now,
+  }))
+  persist(sessionId)
+  return true
 }

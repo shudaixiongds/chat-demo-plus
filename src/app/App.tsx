@@ -32,6 +32,8 @@ import { getVisibleMessages } from '../services/chat/branches.js'
 import { maybeAutoBackup } from '../services/chat/autoBackup.js'
 import { useBalance } from '../services/balance.js'
 import { BalanceNotice } from '../components/session/BalanceNotice.js'
+import { maybeAutoCompress } from '../services/chat/autoCompress.js'
+import { ContextNotice } from '../components/session/ContextNotice.js'
 import { ExtrasOverlays } from '../components/session/ExtrasOverlays.js'
 import { CollapsedSider } from '../components/sider/CollapsedSider.js'
 import { closeMobileSider } from '../components/sider/mobileSiderState.js'
@@ -106,6 +108,26 @@ export const App = () => {
     })
   }, [ready])
 
+  // 上下文自动压缩：回答完成后按设置检查（阈值/保留轮次留空 = 不自动压缩）
+  useEffect(() => {
+    if (!ready) {
+      return
+    }
+    return useChatStore.subscribe((state, previous) => {
+      if (state.importingHistory) {
+        return
+      }
+      const finished = Object.keys(previous.streaming).filter((id) => !state.streaming[id])
+      for (const id of finished) {
+        void maybeAutoCompress(id).then((compressed) => {
+          if (compressed) {
+            showToast('已自动压缩上下文，生成「前情提要」')
+          }
+        })
+      }
+    })
+  }, [ready])
+
   // 自动朗读（所有会话模式）：任何会话的回复从「生成中」结束就朗读最后一条回答
   useEffect(() => {
     const seen = new Set<string>()
@@ -164,6 +186,7 @@ export const App = () => {
         {isMobile ? <MobileSider /> : siderCollapsed ? null : <Sider />}
         <main className={styles.main}>
           <BalanceNotice />
+          <ContextNotice />
           {saveError ? (
             <div className={styles.saveError} role="alert">
               <span>{t('sessionSaveFailed')}</span>

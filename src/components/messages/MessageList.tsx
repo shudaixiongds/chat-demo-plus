@@ -10,6 +10,7 @@ import { useExtras } from '../../services/chat/extras.js'
 import type { Session } from '../../services/chat/types.js'
 import { closeSearchPanel } from '../search/searchPanelState.js'
 import { AssistantMessage } from './AssistantMessage.js'
+import { SummaryCard } from './SummaryCard.js'
 import { ScrollToBottomContext } from './scrollContext.js'
 import { UserMessage } from './UserMessage.js'
 import type { Message } from '../../services/chat/types.js'
@@ -380,6 +381,13 @@ export const MessageList = ({
                   busy={streaming}
                   versions={versions.get(message.id) ?? EMPTY_VERSIONS}
                   onSelectVersion={selectVersion}
+                />
+              ) : message.summary ? (
+                <SummaryCard
+                  key={message.id}
+                  sessionId={session.id}
+                  message={message}
+                  busy={streaming}
                 />
               ) : (
                 <AssistantMessage
