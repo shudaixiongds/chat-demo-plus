@@ -258,20 +258,21 @@ export const AssistantMessage = memo(function AssistantMessage({
       {streaming ? null : (
         <div className={styles.bottom}>
           <BranchSwitcher versions={versions} disabled={busy} onSelect={onSelectVersion} />
-          {usage ? (
-            <IconButton
-              icon={lowBalance ? <UsageBowlIcon /> : <UsageCoinIcon />}
-              tooltip={
-                lowBalance
+          {/* 每条回答都有金币（即使旧回答没有用量记录）；低余额时最后一条变成一碗饭。 */}
+          <IconButton
+            icon={lowBalance ? <UsageBowlIcon size={21} /> : <UsageCoinIcon />}
+            tooltip={
+              !usage
+                ? '这条回答没有用量记录'
+                : lowBalance
                   ? '余额偏低（低于提醒值）· 本轮用量'
                   : showUsage
                     ? '收起本轮用量'
                     : '本轮用量'
-              }
-              tooltipPlacement="bottom"
-              onClick={() => setShowUsage((value) => !value)}
-            />
-          ) : null}
+            }
+            tooltipPlacement="bottom"
+            onClick={() => setShowUsage((value) => !value)}
+          />
           <div className={clsx(styles.actions, isLast && styles.alwaysShow)}>
             {copyText ? <CopyButton text={copyText} /> : null}
             {responseText && !refused ? (
@@ -349,7 +350,15 @@ export const AssistantMessage = memo(function AssistantMessage({
           ) : null}
         </div>
       )}
-      {showUsage && message.usage ? <UsageDetails usage={message.usage} /> : null}
+      {showUsage ? (
+        message.usage ? (
+          <UsageDetails usage={message.usage} />
+        ) : (
+          <div className={styles.noUsage}>
+            这条回答没有用量记录（导入的旧回答或更早的版本）
+          </div>
+        )
+      ) : null}
     </div>
   )
 })
