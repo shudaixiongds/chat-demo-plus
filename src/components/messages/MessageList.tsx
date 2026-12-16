@@ -34,6 +34,24 @@ import styles from './MessageList.module.css'
 const STICKY_THRESHOLD = 40
 const EMPTY_VERSIONS: MessageVersions = { ids: [], index: -1 }
 
+/** 跳转箭头：单/双箭头（up 时朝上）；细线条、小尺寸，尽量不挡字。 */
+const JumpChevron = ({ double = false, up = false }: { double?: boolean; up?: boolean }) => (
+  <svg
+    width="16"
+    height="16"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="2.2"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    aria-hidden="true"
+    style={{ transform: up ? 'rotate(180deg)' : undefined }}
+  >
+    <path d={double ? 'M6 5l6 6 6-6 M6 13l6 6 6-6' : 'M6 9l6 6 6-6'} />
+  </svg>
+)
+
 export const MessageList = ({
   session,
   streaming,
@@ -249,23 +267,25 @@ export const MessageList = ({
     if (!wrap) {
       return
     }
+    const viewRect = el.getBoundingClientRect()
+    const wrapRect = wrap.getBoundingClientRect()
+    const lastChild = el.lastElementChild as HTMLElement | null
+    const footerHeight =
+      !isMobile && lastChild && lastChild !== contentRef.current
+        ? lastChild.getBoundingClientRect().height
+        : 0
+    const trackHeight = Math.max(0, el.clientHeight - footerHeight)
     const jump = jumpRef.current
     if (jump) {
       jump.style.opacity = '1'
       jump.style.pointerEvents = 'auto'
+      // 对齐「消息区」的中心（排除底部输入区），不再跟着输入框一起偏下。
+      jump.style.top = viewRect.top - wrapRect.top + trackHeight / 2 + 'px'
     }
     const rail = railRef.current
     const thumb = thumbRef.current
     if (rail && thumb) {
       rail.style.pointerEvents = 'auto'
-      const viewRect = el.getBoundingClientRect()
-      const wrapRect = wrap.getBoundingClientRect()
-      const lastChild = el.lastElementChild as HTMLElement | null
-      const footerHeight =
-        !isMobile && lastChild && lastChild !== contentRef.current
-          ? lastChild.getBoundingClientRect().height
-          : 0
-      const trackHeight = Math.max(0, el.clientHeight - footerHeight)
       if (trackHeight > 0) {
         rail.style.top = viewRect.top - wrapRect.top + 'px'
         rail.style.height = trackHeight + 'px'
@@ -390,11 +410,20 @@ export const MessageList = ({
         <button
           type="button"
           className={styles.jumpButton}
+          title="回到顶部"
+          aria-label="回到顶部"
+          onClick={scrollToTop}
+        >
+          <JumpChevron up double />
+        </button>
+        <button
+          type="button"
+          className={styles.jumpButton}
           title="上一轮"
           aria-label="上一轮"
           onClick={() => jumpTurn(-1)}
         >
-          ↑
+          <JumpChevron up />
         </button>
         <button
           type="button"
@@ -403,16 +432,7 @@ export const MessageList = ({
           aria-label="下一轮"
           onClick={() => jumpTurn(1)}
         >
-          ↓
-        </button>
-        <button
-          type="button"
-          className={styles.jumpButton}
-          title="回到顶部"
-          aria-label="回到顶部"
-          onClick={scrollToTop}
-        >
-          ⤒
+          <JumpChevron />
         </button>
         <button
           type="button"
@@ -421,7 +441,7 @@ export const MessageList = ({
           aria-label="回到底部"
           onClick={scrollToBottomNow}
         >
-          ⤓
+          <JumpChevron double />
         </button>
       </div>
       </div>
