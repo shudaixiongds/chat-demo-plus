@@ -7,7 +7,9 @@ import {
   IconFollowsystemOutline16,
   IconLightOutline16,
   IconLoadingOutline16,
+  IconPlayMediaOutline16,
   IconSettingsOutline16,
+  IconThinkOutline16,
   IconUploadOutline14,
 } from '../base/icons.js'
 import {
@@ -79,6 +81,16 @@ const sections: { value: SettingsSection; label: TranslationKey; icon: ReactNode
     label: 'settingDialogAsideGeneralOptionLabel',
     icon: <IconSettingsOutline16 />,
   },
+  {
+    value: 'voice',
+    label: 'settingDialogAsideVoiceOptionLabel',
+    icon: <IconPlayMediaOutline16 />,
+  },
+  {
+    value: 'advanced',
+    label: 'settingDialogAsideAdvancedOptionLabel',
+    icon: <IconThinkOutline16 />,
+  },
   { value: 'data', label: 'settingDialogAsideDataOptionLabel', icon: <IconDataOutline16 /> },
 ]
 
@@ -132,13 +144,19 @@ const SettingsContent = ({
               <DisplaySetting />
               <PersonaSetting />
               <LocaleSetting />
+              <BalanceSetting />
+              <LocationSetting />
+            </>
+          ) : section === 'voice' ? (
+            <>
               <TtsVoiceSetting />
               <TtsEngineSetting />
               <SystemVoiceSetting />
               <AutoReadSetting />
               <SystemTtsSetting />
-              <BalanceSetting />
-              <LocationSetting />
+            </>
+          ) : section === 'advanced' ? (
+            <>
               <SystemPromptSetting />
               <ManualSetting />
               <AboutSetting />

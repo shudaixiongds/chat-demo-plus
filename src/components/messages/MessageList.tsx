@@ -37,8 +37,8 @@ const EMPTY_VERSIONS: MessageVersions = { ids: [], index: -1 }
 /** 跳转箭头：单/双箭头（up 时朝上）；细线条、小尺寸，尽量不挡字。 */
 const JumpChevron = ({ double = false, up = false }: { double?: boolean; up?: boolean }) => (
   <svg
-    width="16"
-    height="16"
+    width="18"
+    height="18"
     viewBox="0 0 24 24"
     fill="none"
     stroke="currentColor"
