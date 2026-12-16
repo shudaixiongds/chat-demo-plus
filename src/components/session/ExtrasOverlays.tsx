@@ -276,12 +276,31 @@ const TreeOverlay = () => {
     }
     return { count, input, output, cost }
   }, [activeSession])
+  const bigSession = (activeSession?.messages.length ?? 0) > 300
+  const branchGroups = useMemo(() => {
+    const groups: { parent: Message; children: Message[] }[] = []
+    for (const message of activeSession?.messages ?? []) {
+      const children = childrenMap.get(message.id) ?? []
+      if (children.length > 1) {
+        groups.push({ parent: message, children })
+      }
+    }
+    return groups
+  }, [activeSession, childrenMap])
+  const treeText = (message: Message) => {
+    const text = messageTextOf(message).replace(/\s+/g, ' ').trim()
+    return text.slice(0, bigSession ? 24 : 30) || '（图片/空）'
+  }
+  const roleLabel = (message: Message) =>
+    message.role === 'user' ? '我' : message.role === 'assistant' && message.summary ? '摘要' : 'AI'
   return (
     <div className={styles.overlay} onClick={closePanel}>
       <div className={styles.dialog} onClick={(event) => event.stopPropagation()}>
         <div className={styles.dialogHead}>
           <div className={styles.dialogTitle}>
-            分支树（{activeSession ? activeSession.messages.length : 0} 条消息；高亮为当前分支，点任意消息可切过去）
+            {bigSession
+              ? `分支树（对话较大，只列分支点：${branchGroups.length} 个分支点 / ${activeSession?.messages.length ?? 0} 条消息）`
+              : `分支树（${activeSession ? activeSession.messages.length : 0} 条消息；高亮为当前分支，点任意消息可切过去）`}
           </div>
           <button type="button" className={styles.close} onClick={closePanel}>
             ✕
@@ -299,6 +318,47 @@ const TreeOverlay = () => {
             <div className={styles.muted}>先打开一个会话。</div>
           ) : roots.length === 0 ? (
             <div className={styles.muted}>暂无消息</div>
+          ) : bigSession ? (
+            <>
+              <div className={styles.muted} style={{ marginBottom: 8 }}>
+                对话较大，只列出有多个版本的分支点（完整消息请用搜索/收藏定位）。点父节点或下面任一版本可切过去。
+              </div>
+              {branchGroups.length === 0 ? (
+                <div className={styles.muted}>这条对话只有一条线，没有分支点。</div>
+              ) : (
+                branchGroups.map((group) => (
+                  <div
+                    key={group.parent.id}
+                    style={{ borderTop: '1px solid #eee', padding: '6px 0' }}
+                  >
+                    <button
+                      type="button"
+                      className={styles.tool}
+                      onClick={() =>
+                        useExtras.getState().requestFocus(activeSession.id, group.parent.id)
+                      }
+                    >
+                      分支点：{roleLabel(group.parent)} · {treeText(group.parent)}
+                    </button>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginTop: 4 }}>
+                      {group.children.map((child) => (
+                        <button
+                          key={child.id}
+                          type="button"
+                          className={styles.tool}
+                          style={pathSet.has(child.id) ? { background: '#eef2ff' } : undefined}
+                          onClick={() =>
+                            useExtras.getState().requestFocus(activeSession.id, child.id)
+                          }
+                        >
+                          {roleLabel(child)} · {treeText(child)}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                ))
+              )}
+            </>
           ) : (
             roots.map((root) => (
               <TreeNode
@@ -365,7 +425,7 @@ const TreeNode = ({
   const children = childrenMap.get(message.id) ?? []
   const [open, setOpen] = useState(() => pathSet.has(message.id))
   const isPath = pathSet.has(message.id)
-  const text = messageTextOf(message).replace(/\s+/g, ' ').trim().slice(0, 80)
+  const text = messageTextOf(message).replace(/\s+/g, ' ').trim().slice(0, 30)
   return (
     <div>
       <div
