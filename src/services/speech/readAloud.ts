@@ -21,7 +21,10 @@ type ReadAloudState = {
 
 export const useReadAloud = create<ReadAloudState>(() => ({ messageId: null, status: 'idle' }))
 
-type AndroidTtsBridge = { speak: (text: string, lang?: string) => void; stop: () => void }
+type AndroidTtsBridge = {
+  speak: (text: string, lang?: string, rate?: number, pitch?: number) => void
+  stop: () => void
+}
 
 /** APK 壳注入的安卓系统 TTS 桥（Android TextToSpeech）。 */
 const androidBridge = (): AndroidTtsBridge | undefined => {
@@ -143,7 +146,8 @@ export const toggleReadAloud = (
     useReadAloud.setState({ messageId, status: 'playing' })
     let started = true
     try {
-      bridge.speak(plainTextForTts(text) || text, 'zh-CN')
+      const { rate, pitch } = useTtsEngine.getState()
+      bridge.speak(plainTextForTts(text) || text, 'zh-CN', rate, pitch)
     } catch {
       started = false
     }

@@ -32,6 +32,12 @@ public class MainActivity extends Activity {
     private volatile boolean ttsReady = false;
     private String pendingTtsText = null;
     private volatile String ttsLastUtteranceId = null;
+    private volatile float ttsRate = 1.0f;
+    private volatile float ttsPitch = 1.0f;
+    private java.io.OutputStream saveStream = null;
+    private android.net.Uri saveUri = null;
+    private java.io.File saveFileRef = null;
+    private String saveFileName = null;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -123,47 +129,7 @@ public class MainActivity extends Activity {
 
         webView.addJavascriptInterface(new TtsBridge(), "AndroidTTS");
         webView.addJavascriptInterface(new UiBridge(), "AndroidUI");
-        tts = new TextToSpeech(this, new TextToSpeech.OnInitListener() {
-            @Override
-            public void onInit(int status) {
-                if (status == TextToSpeech.SUCCESS && tts != null) {
-                    int result = tts.setLanguage(Locale.SIMPLIFIED_CHINESE);
-                    if (result == TextToSpeech.LANG_MISSING_DATA
-                            || result == TextToSpeech.LANG_NOT_SUPPORTED) {
-                        result = tts.setLanguage(Locale.CHINA);
-                        if (result == TextToSpeech.LANG_MISSING_DATA
-                                || result == TextToSpeech.LANG_NOT_SUPPORTED) {
-                            tts.setLanguage(Locale.getDefault());
-                        }
-                    }
-                    tts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
-                        @Override
-                        public void onStart(String utteranceId) {
-                        }
-
-                        @Override
-                        public void onDone(String utteranceId) {
-                            if (utteranceId != null && utteranceId.equals(ttsLastUtteranceId)) {
-                                notifyTtsDone();
-                            }
-                        }
-
-                        @Override
-                        public void onError(String utteranceId) {
-                            if (utteranceId != null && utteranceId.equals(ttsLastUtteranceId)) {
-                                notifyTtsError();
-                            }
-                        }
-                    });
-                    ttsReady = true;
-                    if (pendingTtsText != null) {
-                        final String queued = pendingTtsText;
-                        pendingTtsText = null;
-                        speakOnUi(queued);
-                    }
-                }
-            }
-        });
+        initTts(null);
 
         webView.loadUrl(START_URL);
     }
@@ -192,13 +158,46 @@ public class MainActivity extends Activity {
 
     public class TtsBridge {
         @JavascriptInterface
-        public void speak(final String text, final String lang) {
+        public String listEngines() {
+            org.json.JSONArray array = new org.json.JSONArray();
+            if (tts != null) {
+                try {
+                    for (TextToSpeech.EngineInfo info : tts.getEngines()) {
+                        org.json.JSONObject object = new org.json.JSONObject();
+                        object.put("package", info.name);
+                        object.put("label", info.label);
+                        array.put(object);
+                    }
+                } catch (Exception ignored) {
+                }
+            }
+            return array.toString();
+        }
+
+        @JavascriptInterface
+        public void setEngine(final String pkg) {
+            if (pkg == null) {
+                return;
+            }
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    initTts(pkg);
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void speak(final String text, final String lang, final float rate,
+                          final float pitch) {
             if (text == null) {
                 return;
             }
             runOnUiThread(new Runnable() {
                 @Override
                 public void run() {
+                    ttsRate = clampSpeech(rate);
+                    ttsPitch = clampSpeech(pitch);
                     speakOnUi(text);
                 }
             });
@@ -222,6 +221,84 @@ public class MainActivity extends Activity {
         }
     }
 
+    private void initTts(String enginePackage) {
+        ttsReady = false;
+        if (tts != null) {
+            try {
+                tts.stop();
+            } catch (Exception ignored) {
+            }
+            try {
+                tts.shutdown();
+            } catch (Exception ignored) {
+            }
+            tts = null;
+        }
+        TextToSpeech.OnInitListener listener = new TextToSpeech.OnInitListener() {
+            @Override
+            public void onInit(int status) {
+                onTtsInit(status);
+            }
+        };
+        if (enginePackage != null && !enginePackage.isEmpty()) {
+            tts = new TextToSpeech(this, listener, enginePackage);
+        } else {
+            tts = new TextToSpeech(this, listener);
+        }
+    }
+
+    private void onTtsInit(int status) {
+        if (status != TextToSpeech.SUCCESS || tts == null) {
+            return;
+        }
+        int result = tts.setLanguage(Locale.SIMPLIFIED_CHINESE);
+        if (result == TextToSpeech.LANG_MISSING_DATA
+                || result == TextToSpeech.LANG_NOT_SUPPORTED) {
+            result = tts.setLanguage(Locale.CHINA);
+            if (result == TextToSpeech.LANG_MISSING_DATA
+                    || result == TextToSpeech.LANG_NOT_SUPPORTED) {
+                tts.setLanguage(Locale.getDefault());
+            }
+        }
+        try {
+            tts.setSpeechRate(ttsRate);
+            tts.setPitch(ttsPitch);
+        } catch (Exception ignored) {
+        }
+        tts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
+            @Override
+            public void onStart(String utteranceId) {
+            }
+
+            @Override
+            public void onDone(String utteranceId) {
+                if (utteranceId != null && utteranceId.equals(ttsLastUtteranceId)) {
+                    notifyTtsDone();
+                }
+            }
+
+            @Override
+            public void onError(String utteranceId) {
+                if (utteranceId != null && utteranceId.equals(ttsLastUtteranceId)) {
+                    notifyTtsError();
+                }
+            }
+        });
+        ttsReady = true;
+        if (pendingTtsText != null) {
+            final String queued = pendingTtsText;
+            pendingTtsText = null;
+            speakOnUi(queued);
+        }
+    }
+
+    private static float clampSpeech(float value) {
+        if (Float.isNaN(value) || value <= 0f) {
+            return 1.0f;
+        }
+        return Math.max(0.5f, Math.min(2.0f, value));
+    }
+
     private void speakOnUi(String text) {
         if (text == null) {
             return;
@@ -233,6 +310,11 @@ public class MainActivity extends Activity {
         String normalized = text.trim();
         if (normalized.isEmpty()) {
             return;
+        }
+        try {
+            tts.setSpeechRate(ttsRate);
+            tts.setPitch(ttsPitch);
+        } catch (Exception ignored) {
         }
         try {
             tts.stop();
@@ -297,6 +379,162 @@ public class MainActivity extends Activity {
                 }
             });
         }
+
+        @JavascriptInterface
+        public String getVersion() {
+            try {
+                android.content.pm.PackageInfo info = getPackageManager()
+                        .getPackageInfo(getPackageName(), 0);
+                return info.versionName != null ? info.versionName : "";
+            } catch (Exception e) {
+                return "";
+            }
+        }
+
+        @JavascriptInterface
+        public void beginFile(final String name, final String mime) {
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    beginFileOnUi(name, mime);
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void writeChunk(final String base64) {
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    writeChunkOnUi(base64);
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void endFile() {
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    endFileOnUi();
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void abortFile() {
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    abortFileOnUi();
+                }
+            });
+        }
+    }
+
+    private void closeSaveStream() {
+        if (saveStream != null) {
+            try {
+                saveStream.close();
+            } catch (Exception ignored) {
+            }
+            saveStream = null;
+        }
+    }
+
+    private void beginFileOnUi(String name, String mime) {
+        closeSaveStream();
+        saveUri = null;
+        saveFileRef = null;
+        saveFileName = null;
+        try {
+            String safeName = (name != null ? name : "export")
+                    .replaceAll("[\\\\/:*?\"<>|]", "_");
+            if (android.os.Build.VERSION.SDK_INT >= 29) {
+                android.content.ContentValues values = new android.content.ContentValues();
+                values.put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, safeName);
+                values.put(android.provider.MediaStore.MediaColumns.MIME_TYPE,
+                        mime != null ? mime : "application/octet-stream");
+                values.put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH,
+                        android.os.Environment.DIRECTORY_DOWNLOADS);
+                android.net.Uri uri = getContentResolver().insert(
+                        android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
+                if (uri == null) {
+                    throw new Exception("insert failed");
+                }
+                java.io.OutputStream out = getContentResolver().openOutputStream(uri);
+                if (out == null) {
+                    throw new Exception("open failed");
+                }
+                saveUri = uri;
+                saveStream = out;
+            } else {
+                java.io.File dir = getExternalFilesDir(
+                        android.os.Environment.DIRECTORY_DOWNLOADS);
+                if (dir == null) {
+                    dir = getFilesDir();
+                }
+                if (!dir.exists()) {
+                    dir.mkdirs();
+                }
+                java.io.File file = new java.io.File(dir, safeName);
+                saveFileRef = file;
+                saveStream = new java.io.FileOutputStream(file);
+            }
+            saveFileName = safeName;
+        } catch (Exception e) {
+            closeSaveStream();
+            saveUri = null;
+            saveFileRef = null;
+            saveFileName = null;
+            android.widget.Toast.makeText(MainActivity.this, "保存失败",
+                    android.widget.Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void writeChunkOnUi(String base64) {
+        if (saveStream == null || base64 == null) {
+            return;
+        }
+        try {
+            byte[] data = android.util.Base64.decode(base64, android.util.Base64.DEFAULT);
+            saveStream.write(data);
+        } catch (Exception e) {
+            closeSaveStream();
+        }
+    }
+
+    private void endFileOnUi() {
+        boolean ok = saveStream != null;
+        closeSaveStream();
+        if (ok && saveFileName != null) {
+            String where = saveUri != null
+                    ? "下载/" + saveFileName
+                    : (saveFileRef != null ? saveFileRef.getAbsolutePath() : saveFileName);
+            android.widget.Toast.makeText(MainActivity.this, "已保存到 " + where,
+                    android.widget.Toast.LENGTH_SHORT).show();
+        } else {
+            android.widget.Toast.makeText(MainActivity.this, "保存失败",
+                    android.widget.Toast.LENGTH_SHORT).show();
+        }
+        saveUri = null;
+        saveFileRef = null;
+        saveFileName = null;
+    }
+
+    private void abortFileOnUi() {
+        closeSaveStream();
+        try {
+            if (saveUri != null) {
+                getContentResolver().delete(saveUri, null, null);
+            } else if (saveFileRef != null) {
+                saveFileRef.delete();
+            }
+        } catch (Exception ignored) {
+        }
+        saveUri = null;
+        saveFileRef = null;
+        saveFileName = null;
     }
 
     private void notifyTtsDone() {
@@ -339,6 +577,7 @@ public class MainActivity extends Activity {
         ttsReady = false;
         pendingTtsText = null;
         ttsLastUtteranceId = null;
+        closeSaveStream();
         super.onDestroy();
     }
 

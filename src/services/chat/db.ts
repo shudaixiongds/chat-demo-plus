@@ -2,7 +2,7 @@ import { openDB, type DBSchema, type IDBPDatabase } from 'idb'
 import { toSessionSummary, type Session, type SessionSummary } from './types.js'
 
 /** IndexedDB 存储结构版本；新增或调整存储、索引时递增。 */
-const DB_VERSION = 11
+const DB_VERSION = 12
 
 /** 文件原件按附件的本地 id 存储，所有引用同一 id 的消息共用一份；用于缩略图、打开查看，以及没有 serverId 时补传。 */
 export type StoredFile = {
@@ -12,6 +12,14 @@ export type StoredFile = {
 
 /** 文件引用留在摘要中，删除会话时通过索引判断原件是否仍被引用。 */
 type StoredSessionSummary = SessionSummary & { fileIds: string[] }
+
+/** 整库备份：blob 是 DeepSeek 导出格式的 ZIP，可直接再导入。 */
+export type BackupEntry = {
+  id: string
+  createdAt: number
+  name: string
+  blob: Blob
+}
 
 interface ChatDB extends DBSchema {
   /** 当前使用的会话，界面读写都在这里 */
@@ -29,6 +37,8 @@ interface ChatDB extends DBSchema {
    */
   sessionsStaging: { key: string; value: Session }
   filesStaging: { key: string; value: StoredFile }
+  /** 自动/手动备份的整库 ZIP（不会被「删除全部对话」清掉） */
+  backups: { key: string; value: BackupEntry }
 }
 
 let dbPromise: Promise<IDBPDatabase<ChatDB>> | null = null
@@ -57,7 +67,7 @@ const getDB = () =>
   (dbPromise ??= openDB<ChatDB>('chat-demo', DB_VERSION, {
     upgrade(db, _oldVersion, _newVersion, tx) {
       // 初始化当前格式需要的存储与索引，不迁移旧消息。
-      for (const name of ['sessions', 'files', 'sessionsStaging', 'filesStaging'] as const) {
+      for (const name of ['sessions', 'files', 'sessionsStaging', 'filesStaging', 'backups'] as const) {
         if (!db.objectStoreNames.contains(name)) {
           db.createObjectStore(name, { keyPath: 'id' })
         }
@@ -269,4 +279,21 @@ export const commitStaging = async (): Promise<SessionSummary[]> => {
 export const reportStorageError = (action: string) => (error: unknown) => {
   // eslint-disable-next-line no-console
   console.error(`[storage] ${action} failed`, error)
+}
+
+/** 备份的读写（按创建时间倒序返回）。 */
+export const saveBackup = async (entry: BackupEntry): Promise<void> => {
+  await (await getDB()).put('backups', entry)
+}
+
+export const loadBackups = async (): Promise<BackupEntry[]> => {
+  const list = await (await getDB()).getAll('backups')
+  return list.sort((a, b) => b.createdAt - a.createdAt)
+}
+
+export const loadBackup = async (id: string): Promise<BackupEntry | undefined> =>
+  (await getDB()).get('backups', id)
+
+export const deleteBackup = async (id: string): Promise<void> => {
+  await (await getDB()).delete('backups', id)
 }

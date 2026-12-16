@@ -60,8 +60,9 @@ const IconSpeaker = ({ on }: { on: boolean }) => (
 
 /** 顶栏/工具栏小图标：搜索本对话、分支树、自动朗读新回复（开/关）。 */
 export const ExtrasIcons = ({ size = 'xs' }: { size?: 'xs' | 'm' | 'xl' }) => {
-  const autoRead = useAutoRead((state) => state.enabled)
-  const toggleAutoRead = useAutoRead((state) => state.toggle)
+  const autoReadMode = useAutoRead((state) => state.mode)
+  const setAutoReadMode = useAutoRead((state) => state.setMode)
+  const autoRead = autoReadMode !== 'off'
   return (
     <>
       <IconButton
@@ -83,14 +84,20 @@ export const ExtrasIcons = ({ size = 'xs' }: { size?: 'xs' | 'm' | 'xl' }) => {
       <IconButton
         size={size}
         tone={autoRead ? 'primary' : 'tertiary'}
-        tooltip={autoRead ? '自动朗读新回复：开（点按关闭）' : '自动朗读新回复：关（点按开启）'}
+        tooltip={
+          autoRead
+            ? `自动朗读：${autoReadMode === 'always' ? '所有会话' : '仅当前会话'}（点按关闭）`
+            : '自动朗读：关（点按开启）'
+        }
         tooltipPlacement="bottom"
         icon={<IconSpeaker on={autoRead} />}
         onClick={() => {
           if (autoRead) {
             stopReadAloud()
+            setAutoReadMode('off')
+          } else {
+            setAutoReadMode('session')
           }
-          toggleAutoRead()
         }}
       />
     </>

@@ -15,17 +15,21 @@
 - **搜索**：本对话搜索（顶栏图标）与全局搜索（侧栏，跨所有会话、所有分支），结果带时间并按时间倒序
 - **收藏**：跨会话收藏任意消息，并能定位到任意分支
 - **每条回答的用量**：点回答操作栏的硬币图标，看该条回答的输入 / 缓存命中 / 未命中 / 输出 tokens、估算费用、上下文占用；刷新按钮后面常驻该回答自己的上下文百分比
-- **朗读**：Android 系统 TTS（长文分段排队）、DeepSeek 在线语音（可切换）、自动朗读新回复开关
-- **显示**：字号缩放（85%–130%）、夜间遮罩（0–90% 滑块）
+- **朗读**：Android 系统 TTS（长文自动分段排队、可选已安装的 TTS 引擎、长文可读）、DeepSeek 在线语音（可切换）、自动朗读新回复开关（关闭 / 仅当前会话 / 所有会话）
+- **显示**：字号缩放（85%–130%，通过 WebView 的 setTextZoom）、夜间遮罩（0–90% 滑块）
 - **账户余额**：设置里查询余额，并设定「低于 ¥__ 提醒」阈值
+- **导出 / 迁移当前对话**：勾选轮次导出 Markdown、把所选轮次复制成新对话（原对话不动），或把含全部分支的对话导出为 Markdown / JSON
+- **本地自动备份**：按天自动把整库（DeepSeek 导出 ZIP）存在应用自己的备份区，可设保留份数；支持立即备份、导出、恢复；设置也可单独导出/导入
 - **阅读辅助**：消息区左侧四个跳转按钮（上一轮 / 下一轮 / 回顶部 / 回底部）和右侧可拖动的整体滚动条，都是滑动时出现
-- **移动端友好的分支树排版**（缩进封顶、两行预览）
+- **防手滑**「删除全部对话」收进默认折叠的「危险操作」区，需要展开并再次确认
+- **草稿自动保存**：输入框中未发送的文字会被保存，页面重载后可恢复
+- **关于**：设置里显示当前版本号
 
 ## 目录结构
 
 - 根目录：网页端源码（上游 chat-demo 的修改版）
 - `android/`：Android WebView 壳源码（`MainActivity.java`、`AndroidManifest.xml`、图标与打包脚本）
-  - 壳额外注入了两个 JS 桥：`window.AndroidTTS`（系统 `TextToSpeech`）和 `window.AndroidUI`（`setTextZoom` 字号缩放）
+  - 壳额外注入了两个 JS 桥：`window.AndroidTTS`（系统 `TextToSpeech`）和 `window.AndroidUI`（`setTextZoom`、版本号、分块保存文件）
 - `release/`：作者签名的预构建 APK（不是官方发布）
 
 ## 构建
@@ -59,6 +63,19 @@ NODE_ENV=production pnpm exec rspack build -c rspack.config.ts
 不传 `-Keystore` 只会生成未签名的 `aligned.apk`，需要自己用 `apksigner` 签名。
 
 > 发布用的签名密钥不在仓库里。`release/` 里的 APK 和用你自己的密钥构建出的版本签名不同，不能互相覆盖安装；要装自己构建的版本请先卸载旧版。
+
+## 安全与验证
+
+- **权限**：APK 只申请 `android.permission.INTERNET`，没有存储、通讯录、位置、相机、麦克风等权限。
+- **联网**：只有 `https://api.deepseek.com`（聊天、文件上传、余额、DeepSeek 在线语音）；另有一个「去充值」外链 `https://platform.deepseek.com/top_up`，只在你点击时用浏览器打开。没有统计、广告或第三方服务器。
+- **数据**：对话与设置都存在手机本地（WebView 的 IndexedDB / localStorage），不会上传到除 DeepSeek API 以外的地方。
+
+当前发布版 **v2.4**（`release/ChatDemoPlus-v2.4.apk`，1,931,247 字节）：
+
+- SHA-256：`8CA26D3EC1F7A69D2A2CEF57049EC8DB3EAE2553EC0BF10B480A9FC4D580E8E5`
+- 签名证书 SHA-256：`d27b8b4e3f941253e4d77a233ffbea2e5a4a1d6ca997233ed9b3524b75036a5c`（自签，CN=chatdemo, O=local）
+
+核对方法：下载后比对 SHA-256（Windows：`certutil -hashfile ChatDemoPlus-v2.4.apk SHA256`），或用 `apksigner verify --print-certs` 查看签名证书；也可以根据本仓库的源码和 `android/build.ps1` 自行构建。
 
 ## 许可
 

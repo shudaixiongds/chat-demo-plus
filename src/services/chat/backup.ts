@@ -2,6 +2,7 @@ import { formatDate } from '../../utils/format.js'
 import * as db from './db.js'
 import type { ImportProgressCallback } from './history/importArchive.js'
 import { replaceHistory, useChatStore } from './store.js'
+import type { BackupEntry } from './db.js'
 import type { Session } from './types.js'
 
 export { BackupError } from './history/errors.js'
@@ -17,28 +18,63 @@ const enqueueBackup = <T>(run: () => Promise<T>): Promise<T> => {
 
 const backupFileName = (date: Date) => `deepseek_data-${formatDate(date)}.zip`
 
-/** 导出为历史会话导出格式的 ZIP，可再次导入。 */
-export const exportHistory = (): Promise<{ name: string; blob: Blob }> =>
-  enqueueBackup(async () => {
-    // 列表和已加载内容保留导出开始时的快照；未打开的会话逐条读取，不填满详情缓存。
-    const { sessions, sessionCache } = useChatStore.getState()
-    async function* readSessions(): AsyncGenerator<Session> {
-      for (const summary of sessions) {
-        const session = Object.hasOwn(sessionCache, summary.id)
-          ? sessionCache[summary.id]
-          : await db.loadSession(summary.id)
-        if (!session) {
-          throw new Error(`History session disappeared during export: ${summary.id}`)
-        }
-        // 详情读取期间可能重命名，归档标题与开始时的列表保持一致。
-        yield { ...session, ...summary }
+/** 导出为历史会话导出格式的 ZIP，可再次导入（本身不入队，供内部复用）。 */
+const exportHistoryNow = async (): Promise<{ name: string; blob: Blob }> => {
+  // 列表和已加载内容保留导出开始时的快照；未打开的会话逐条读取，不填满详情缓存。
+  const { sessions, sessionCache } = useChatStore.getState()
+  async function* readSessions(): AsyncGenerator<Session> {
+    for (const summary of sessions) {
+      const session = Object.hasOwn(sessionCache, summary.id)
+        ? sessionCache[summary.id]
+        : await db.loadSession(summary.id)
+      if (!session) {
+        throw new Error(`History session disappeared during export: ${summary.id}`)
       }
+      // 详情读取期间可能重命名，归档标题与开始时的列表保持一致。
+      yield { ...session, ...summary }
     }
-    const { exportArchive } = await import('./history/exportArchive.js')
-    const now = new Date()
-    const blob = await exportArchive(readSessions())
-    return { name: backupFileName(now), blob }
+  }
+  const { exportArchive } = await import('./history/exportArchive.js')
+  const now = new Date()
+  const blob = await exportArchive(readSessions())
+  return { name: backupFileName(now), blob }
+}
+
+export const exportHistory = (): Promise<{ name: string; blob: Blob }> =>
+  enqueueBackup(exportHistoryNow)
+
+/** 在应用自己的存储里存一份整库备份（DeepSeek ZIP），返回备份条目。 */
+export const createLocalBackup = (): Promise<BackupEntry> =>
+  enqueueBackup(async () => {
+    const { name, blob } = await exportHistoryNow()
+    const entry: BackupEntry = {
+      id: 'backup-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8),
+      createdAt: Date.now(),
+      name,
+      blob,
+    }
+    await db.saveBackup(entry)
+    return entry
   })
+
+export const listLocalBackups = (): Promise<BackupEntry[]> => db.loadBackups()
+
+export const deleteLocalBackup = (id: string): Promise<void> => db.deleteBackup(id)
+
+/** 用某份本地备份覆盖恢复全部对话（App 内备份本身就是 DeepSeek 导出 ZIP）。 */
+export const restoreLocalBackup = async (
+  id: string,
+  onProgress?: ImportProgressCallback
+): Promise<number> => {
+  const entry = await db.loadBackup(id)
+  if (!entry) {
+    throw new Error('backup not found')
+  }
+  const file = new File([entry.blob], entry.name || 'backup.zip', {
+    type: 'application/zip',
+  })
+  return importHistory(file, onProgress)
+}
 
 /**
  * 确认覆盖后调用：先检查 ZIP 格式与版本，校验失败时保留正在生成的回答；

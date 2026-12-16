@@ -20,8 +20,16 @@ import { Toast } from '../components/base/Toast.js'
 import { showToast } from '../components/base/toastState.js'
 import { onUploadNotice } from '../services/attachments.js'
 import { Button } from '../components/base/Button.js'
-import { stopReadAloud } from '../services/speech/readAloud.js'
-import { applyZoom, useDisplay } from '../services/chat/extras.js'
+import { stopReadAloud, toggleReadAloud, describeReadAloudError } from '../services/speech/readAloud.js'
+import {
+  applyZoom,
+  messageTextOf,
+  useAutoRead,
+  useDisplay,
+  useTtsEngine,
+} from '../services/chat/extras.js'
+import { getVisibleMessages } from '../services/chat/branches.js'
+import { maybeAutoBackup } from '../services/chat/autoBackup.js'
 import { ExtrasOverlays } from '../components/session/ExtrasOverlays.js'
 import { CollapsedSider } from '../components/sider/CollapsedSider.js'
 import { closeMobileSider } from '../components/sider/mobileSiderState.js'
@@ -57,6 +65,58 @@ export const App = () => {
 
   useEffect(() => {
     applyZoom(useDisplay.getState().zoom)
+    const ttsBridge = (
+      window as unknown as { AndroidTTS?: { setEngine?: (pkg: string) => void } }
+    ).AndroidTTS
+    const savedEngine = useTtsEngine.getState().enginePackage
+    if (ttsBridge && typeof ttsBridge.setEngine === 'function' && savedEngine) {
+      try {
+        ttsBridge.setEngine(savedEngine)
+      } catch {
+        /* ignore */
+      }
+    }
+  }, [])
+
+  // 自动备份：就绪后检查一次，之后每 30 分钟再检查（是否到间隔由 maybeAutoBackup 判断）
+  useEffect(() => {
+    if (!ready) {
+      return
+    }
+    void maybeAutoBackup()
+    const timer = setInterval(() => void maybeAutoBackup(), 30 * 60 * 1000)
+    return () => clearInterval(timer)
+  }, [ready])
+
+  // 自动朗读（所有会话模式）：任何会话的回复从「生成中」结束就朗读最后一条回答
+  useEffect(() => {
+    const seen = new Set<string>()
+    return useChatStore.subscribe((state, previous) => {
+      if (useAutoRead.getState().mode !== 'always' || state.importingHistory) {
+        return
+      }
+      for (const id of Object.keys(previous.streaming)) {
+        if (state.streaming[id]) {
+          continue
+        }
+        const target = state.sessionCache[id]
+        if (!target) {
+          continue
+        }
+        const path = getVisibleMessages(target)
+        const assistants = path.filter((message) => message.role === 'assistant')
+        const lastAssistant = assistants[assistants.length - 1]
+        if (!lastAssistant || lastAssistant.status !== 'done' || seen.has(lastAssistant.id)) {
+          continue
+        }
+        const text = messageTextOf(lastAssistant)
+        if (!text.trim()) {
+          continue
+        }
+        seen.add(lastAssistant.id)
+        toggleReadAloud(lastAssistant.id, text, (error) => showToast(describeReadAloudError(error)))
+      }
+    })
   }, [])
 
   useEffect(() => {

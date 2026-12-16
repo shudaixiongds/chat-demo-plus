@@ -1,0 +1,261 @@
+import { useMemo, useState } from 'react'
+import { Button } from '../base/Button.js'
+import { Modal } from '../base/Modal.js'
+import { duplicateRoundsAsSession } from '../../services/chat/store.js'
+import { getVisibleMessages } from '../../services/chat/branches.js'
+import { messageTextOf } from '../../services/chat/extras.js'
+import { saveFile } from '../../services/download.js'
+import type { Message, Session } from '../../services/chat/types.js'
+import styles from './SessionExportDialog.module.css'
+
+type Round = { userId: string; userText: string; replyText: string }
+
+const buildRounds = (session: Session): Round[] => {
+  const path = getVisibleMessages(session)
+  const rounds: Round[] = []
+  for (let i = 0; i + 1 < path.length; i += 1) {
+    const user = path[i]
+    const reply = path[i + 1]
+    if (user.role === 'user' && reply?.role === 'assistant') {
+      rounds.push({
+        userId: user.id,
+        userText: messageTextOf(user) || '（图片/附件）',
+        replyText: messageTextOf(reply) || '（无文字内容）',
+      })
+      i += 1
+    }
+  }
+  return rounds
+}
+
+const sanitizeName = (name: string) =>
+  (name || 'chat').replace(/[\\/:*?"<>|]/g, '_').slice(0, 40)
+
+const buildSelectedMarkdown = (session: Session, selected: Set<string>): string => {
+  const path = getVisibleMessages(session)
+  const lines: string[] = ['# ' + (session.title || '未命名对话'), '']
+  let index = 0
+  for (let i = 0; i + 1 < path.length; i += 1) {
+    const user = path[i]
+    const reply = path[i + 1]
+    if (user.role !== 'user' || reply?.role !== 'assistant' || !selected.has(user.id)) {
+      continue
+    }
+    index += 1
+    lines.push(
+      '## 第 ' + index + ' 轮',
+      '',
+      '**我：**',
+      '',
+      messageTextOf(user) || '（图片/附件）',
+      '',
+      '**AI：**',
+      '',
+      messageTextOf(reply) || '（无文字内容）',
+      ''
+    )
+    i += 1
+  }
+  return lines.join('\n')
+}
+
+const buildAllMarkdown = (session: Session): string => {
+  const childrenByParent = new Map<string | null, Message[]>()
+  for (const message of session.messages) {
+    const key = message.parentId ?? null
+    const list = childrenByParent.get(key)
+    if (list) {
+      list.push(message)
+    } else {
+      childrenByParent.set(key, [message])
+    }
+  }
+  for (const list of childrenByParent.values()) {
+    list.sort((a, b) => a.createdAt - b.createdAt)
+  }
+  const lines: string[] = [
+    '# ' + (session.title || '未命名对话'),
+    '',
+    '> 含全部分支（按分支树遍历；分支编号如 1.2.1）',
+    '',
+  ]
+  let total = 0
+  const walk = (parent: string | null, prefix: string) => {
+    const children = childrenByParent.get(parent) ?? []
+    children.forEach((message, index) => {
+      const label = prefix ? prefix + '.' + (index + 1) : String(index + 1)
+      total += 1
+      lines.push(
+        '## ' + (message.role === 'user' ? '我' : 'AI') + ' · 分支 ' + label,
+        '',
+        messageTextOf(message) || '（无文字内容）',
+        ''
+      )
+      walk(message.id, label)
+    })
+  }
+  walk(null, '')
+  if (total === 0) {
+    lines.push('（没有消息）')
+  }
+  return lines.join('\n')
+}
+
+/** 导出 / 迁移当前对话：勾选轮次导出 Markdown、复制成新对话，或整条对话含全部分支导出。 */
+export const SessionExportDialog = ({
+  session,
+  onClose,
+}: {
+  session: Session
+  onClose: () => void
+}) => {
+  const rounds = useMemo(() => buildRounds(session), [session])
+  const [selected, setSelected] = useState<Set<string>>(
+    () => new Set(rounds.map((round) => round.userId))
+  )
+  const [busy, setBusy] = useState(false)
+  const allSelected = rounds.length > 0 && selected.size === rounds.length
+  const toggle = (id: string) =>
+    setSelected((previous) => {
+      const next = new Set(previous)
+      if (next.has(id)) {
+        next.delete(id)
+      } else {
+        next.add(id)
+      }
+      return next
+    })
+  const exportSelected = async () => {
+    if (selected.size === 0) {
+      return
+    }
+    setBusy(true)
+    try {
+      await saveFile(
+        buildSelectedMarkdown(session, selected),
+        sanitizeName(session.title) + '_节选.md',
+        'text/markdown;charset=utf-8'
+      )
+    } finally {
+      setBusy(false)
+    }
+  }
+  const exportAllMarkdown = async () => {
+    setBusy(true)
+    try {
+      await saveFile(
+        buildAllMarkdown(session),
+        sanitizeName(session.title) + '_全部分支.md',
+        'text/markdown;charset=utf-8'
+      )
+    } finally {
+      setBusy(false)
+    }
+  }
+  const exportAllJson = async () => {
+    setBusy(true)
+    try {
+      await saveFile(
+        JSON.stringify(session),
+        sanitizeName(session.title) + '_全部.json',
+        'application/json'
+      )
+    } finally {
+      setBusy(false)
+    }
+  }
+  const duplicate = () => {
+    if (selected.size === 0) {
+      return
+    }
+    const id = duplicateRoundsAsSession(session.id, [...selected])
+    if (id) {
+      onClose()
+    }
+  }
+  return (
+    <Modal
+      title="导出 / 迁移当前对话"
+      className={styles.dialog}
+      onClose={onClose}
+      footer={
+        <div className={styles.actions}>
+          <Button
+            size="m"
+            variant="outlined"
+            disabled={selected.size === 0 || busy}
+            onClick={duplicate}
+          >
+            新建对话（含所选）
+          </Button>
+          <Button
+            size="m"
+            variant="outlined"
+            disabled={selected.size === 0 || busy}
+            onClick={() => void exportSelected()}
+          >
+            导出所选 Markdown
+          </Button>
+          <Button
+            size="m"
+            variant="outlined"
+            disabled={busy}
+            onClick={() => void exportAllMarkdown()}
+          >
+            全部 Markdown（含分支）
+          </Button>
+          <Button
+            size="m"
+            variant="outlined"
+            disabled={busy}
+            onClick={() => void exportAllJson()}
+          >
+            全部 JSON（含分支）
+          </Button>
+        </div>
+      }
+    >
+      <div className={styles.hint}>
+        当前分支共 {rounds.length} 轮问答；勾选要带走的轮次。「新建对话」会把这些轮次复制成一个新会话，原对话不动。
+      </div>
+      <div className={styles.toolbar}>
+        <Button
+          size="s"
+          variant="outlined"
+          onClick={() => setSelected(new Set(rounds.map((round) => round.userId)))}
+        >
+          全选
+        </Button>
+        <Button size="s" variant="outlined" onClick={() => setSelected(new Set())}>
+          全不选
+        </Button>
+        <span className={styles.count}>
+          {allSelected ? '已全选' : '已选 ' + selected.size + ' 轮'}
+        </span>
+      </div>
+      <div className={styles.list}>
+        {rounds.length === 0 ? (
+          <div className={styles.empty}>当前分支没有可导出的问答轮次。</div>
+        ) : (
+          rounds.map((round, index) => (
+            <label key={round.userId} className={styles.row}>
+              <input
+                type="checkbox"
+                checked={selected.has(round.userId)}
+                onChange={() => toggle(round.userId)}
+              />
+              <span className={styles.index}>{index + 1}</span>
+              <span className={styles.text}>
+                <b>我：</b>
+                {round.userText.replace(/\s+/g, ' ').slice(0, 60)}
+                <br />
+                <b>AI：</b>
+                {round.replyText.replace(/\s+/g, ' ').slice(0, 60)}
+              </span>
+            </label>
+          ))
+        )}
+      </div>
+    </Modal>
+  )
+}

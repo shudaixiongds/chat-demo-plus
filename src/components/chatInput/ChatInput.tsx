@@ -14,6 +14,7 @@ import {
   addDraftFiles,
   EMPTY_DRAFT,
   getDraft,
+  loadSavedDraftText,
   prepareDraftMessage,
   removeDraftAttachment,
   retryDraftAttachment,
@@ -45,6 +46,15 @@ const Input = ({ sessionId }: { sessionId: string | null }) => {
   const draft = useDrafts((state) => state.drafts.get(sessionId) ?? EMPTY_DRAFT)
   const { text, attachments } = draft
   const setText = (value: string) => setDraftText(sessionId, value)
+  // 页面重载/切回来后恢复上次没发出去的草稿文字
+  useEffect(() => {
+    if (!getDraft(sessionId).text) {
+      const saved = loadSavedDraftText(sessionId)
+      if (saved) {
+        setDraftText(sessionId, saved)
+      }
+    }
+  }, [sessionId])
   const draftReady = useUploads((state) => prepareDraftMessage(draft, state.tasks) !== null)
   const streaming = useChatStore(
     (state) => sessionId !== null && Object.hasOwn(state.streaming, sessionId)

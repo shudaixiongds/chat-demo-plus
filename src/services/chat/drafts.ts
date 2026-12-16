@@ -30,9 +30,32 @@ export const useDrafts = create<{ drafts: Map<string | null, Draft> }>(() => ({
 export const getDraft = (sessionId: string | null): Draft =>
   useDrafts.getState().drafts.get(sessionId) ?? EMPTY_DRAFT
 
-const updateDraft = (sessionId: string | null, update: (draft: Draft) => Draft) =>
+const draftStorageKey = (sessionId: string | null) => 'dsh-ext:draft:' + (sessionId ?? 'new')
+
+const saveDraftText = (sessionId: string | null, text: string) => {
+  try {
+    if (text) {
+      localStorage.setItem(draftStorageKey(sessionId), text)
+    } else {
+      localStorage.removeItem(draftStorageKey(sessionId))
+    }
+  } catch {
+    /* ignore */
+  }
+}
+
+/** 页面被系统杀掉/重载后，恢复上次没发出去的草稿文字（附件不持久化）。 */
+export const loadSavedDraftText = (sessionId: string | null): string => {
+  try {
+    return localStorage.getItem(draftStorageKey(sessionId)) ?? ''
+  } catch {
+    return ''
+  }
+}
+
+const updateDraft = (sessionId: string | null, update: (draft: Draft) => Draft) => {
+  const draft = update(useDrafts.getState().drafts.get(sessionId) ?? EMPTY_DRAFT)
   useDrafts.setState((state) => {
-    const draft = update(state.drafts.get(sessionId) ?? EMPTY_DRAFT)
     const drafts = new Map(state.drafts)
     if (draft.text || draft.attachments.length > 0) {
       drafts.set(sessionId, draft)
@@ -41,6 +64,8 @@ const updateDraft = (sessionId: string | null, update: (draft: Draft) => Draft) 
     }
     return { drafts }
   })
+  saveDraftText(sessionId, draft.text)
+}
 
 export const setDraftText = (sessionId: string | null, text: string) =>
   updateDraft(sessionId, (draft) => ({ ...draft, text }))

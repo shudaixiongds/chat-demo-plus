@@ -97,28 +97,34 @@ export const messageTextOf = (message: Message): string => {
     .join('\n')
 }
 
-const readBool = (key: string, fallback: boolean) => {
+export type AutoReadMode = 'off' | 'session' | 'always'
+
+const readAutoReadMode = (): AutoReadMode => {
   try {
-    const raw = localStorage.getItem(key)
-    return raw === null ? fallback : raw === 'true'
+    const raw = localStorage.getItem('dsh-ext:auto-read')
+    if (raw === 'always' || raw === 'session') {
+      return raw
+    }
+    return raw === 'true' ? 'session' : 'off'
   } catch {
-    return fallback
+    return 'off'
   }
 }
 
-/** 自动朗读新回复开关（存本机）。 */
-export const useAutoRead = create<{ enabled: boolean; toggle: () => void }>((set, get) => ({
-  enabled: readBool('dsh-ext:auto-read', false),
-  toggle: () => {
-    const next = !get().enabled
-    try {
-      localStorage.setItem('dsh-ext:auto-read', String(next))
-    } catch {
-      /* ignore */
-    }
-    set({ enabled: next })
-  },
-}))
+/** 自动朗读新回复：off=关闭 / session=仅当前会话 / always=所有会话（后台完成的也读）。 */
+export const useAutoRead = create<{ mode: AutoReadMode; setMode: (mode: AutoReadMode) => void }>(
+  (set) => ({
+    mode: readAutoReadMode(),
+    setMode: (mode) => {
+      try {
+        localStorage.setItem('dsh-ext:auto-read', mode)
+      } catch {
+        /* ignore */
+      }
+      set({ mode })
+    },
+  })
+)
 
 export const ZOOM_MIN = 0.85
 export const ZOOM_MAX = 1.3
@@ -204,17 +210,66 @@ const readTtsEngine = (): TtsEngine => {
   }
 }
 
-/** 朗读引擎：system=安卓系统 TTS（APK 里有桥时）；api=DeepSeek 在线语音。 */
-export const useTtsEngine = create<{ engine: TtsEngine; setEngine: (engine: TtsEngine) => void }>(
-  (set) => ({
-    engine: readTtsEngine(),
-    setEngine: (engine) => {
-      try {
-        localStorage.setItem('dsh-ext:tts-engine', engine)
-      } catch {
-        /* ignore */
-      }
-      set({ engine })
-    },
-  })
-)
+const readString = (key: string, fallback: string) => {
+  try {
+    return localStorage.getItem(key) ?? fallback
+  } catch {
+    return fallback
+  }
+}
+
+type TtsState = {
+  engine: TtsEngine
+  enginePackage: string
+  rate: number
+  pitch: number
+  setEngine: (engine: TtsEngine) => void
+  setEnginePackage: (pkg: string) => void
+  setRate: (value: number) => void
+  setPitch: (value: number) => void
+}
+
+/**
+ * 朗读设置：engine=system 用安卓系统 TTS（enginePackage 可选具体引擎包）；api=DeepSeek 在线语音。
+ * rate/pitch 只作用于系统 TTS（1.0 为默认）。
+ */
+export const useTtsEngine = create<TtsState>((set) => ({
+  engine: readTtsEngine(),
+  enginePackage: readString('dsh-ext:tts-engine-pkg', ''),
+  rate: clamp(readNumber('dsh-ext:tts-rate', 1), 0.5, 2),
+  pitch: clamp(readNumber('dsh-ext:tts-pitch', 1), 0.5, 2),
+  setEngine: (engine) => {
+    try {
+      localStorage.setItem('dsh-ext:tts-engine', engine)
+    } catch {
+      /* ignore */
+    }
+    set({ engine })
+  },
+  setEnginePackage: (enginePackage) => {
+    try {
+      localStorage.setItem('dsh-ext:tts-engine-pkg', enginePackage)
+    } catch {
+      /* ignore */
+    }
+    set({ enginePackage })
+  },
+  setRate: (value) => {
+    const rate = clamp(Math.round(value * 10) / 10, 0.5, 2)
+    try {
+      localStorage.setItem('dsh-ext:tts-rate', String(rate))
+    } catch {
+      /* ignore */
+    }
+    set({ rate })
+  },
+  setPitch: (value) => {
+    const pitch = clamp(Math.round(value * 10) / 10, 0.5, 2)
+    try {
+      localStorage.setItem('dsh-ext:tts-pitch', String(pitch))
+    } catch {
+      /* ignore */
+    }
+    set({ pitch })
+  },
+}))

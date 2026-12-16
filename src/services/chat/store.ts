@@ -1303,3 +1303,58 @@ export const focusMessage = (sessionId: string, messageId: string): boolean => {
   persist(sessionId)
   return true
 }
+
+/**
+ * 把当前分支上选中的轮次（user 消息 id 列表）复制成一个新会话，
+ * 用于把一部分对话搬到新对话继续聊。返回新会话 id；没有有效轮次时返回 null。
+ */
+export const duplicateRoundsAsSession = (sessionId: string, userIds: string[]): string | null => {
+  if (get().importingHistory || deletingSessions.has(sessionId)) {
+    return null
+  }
+  const source = getSession(sessionId)
+  if (!source || getStreamController(sessionId)) {
+    return null
+  }
+  const path = getVisibleMessages(source)
+  const picked = new Set(userIds)
+  const flat: Message[] = []
+  for (let i = 0; i + 1 < path.length; i += 1) {
+    const user = path[i]
+    if (user.role !== 'user' || !picked.has(user.id)) {
+      continue
+    }
+    const reply = path[i + 1]
+    if (reply?.role !== 'assistant') {
+      continue
+    }
+    flat.push({ ...user, id: createId(), parentId: null, selectedChildId: undefined })
+    flat.push({ ...reply, id: createId(), parentId: null, selectedChildId: undefined })
+    i += 1
+  }
+  if (flat.length === 0) {
+    return null
+  }
+  for (let i = 0; i < flat.length; i += 1) {
+    flat[i].parentId = i === 0 ? null : flat[i - 1].id
+    flat[i].selectedChildId = i + 1 < flat.length ? flat[i + 1].id : undefined
+  }
+  const now = Date.now()
+  const id = createId()
+  const session: Session = {
+    id,
+    title: (source.title || '对话') + '（节选）',
+    createdAt: now,
+    updatedAt: now,
+    messages: flat,
+    rootMessageId: flat[0].id,
+  }
+  touchSession(id)
+  set((state) => ({
+    sessions: sortSessions([toSessionSummary(session), ...state.sessions]),
+    sessionCache: { ...state.sessionCache, [id]: session },
+    activeId: id,
+  }))
+  persist(id)
+  return id
+}

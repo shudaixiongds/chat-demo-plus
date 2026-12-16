@@ -26,7 +26,7 @@ export const SessionView = ({
   const t = useTranslate()
   const isMobile = useIsMobile()
   const title = session.title || t('untitledChat')
-  const autoRead = useAutoRead((state) => state.enabled)
+  const autoRead = useAutoRead((state) => state.mode === 'session')
   const lastAssistant = useMemo(() => {
     const path = getVisibleMessages(session)
     for (let i = path.length - 1; i >= 0; i--) {

@@ -13,13 +13,35 @@ import {
 import {
   BackupError,
   clearHistory,
+  deleteLocalBackup,
   exportHistory,
   importHistory,
+  listLocalBackups,
+  restoreLocalBackup,
 } from '../../services/chat/backup.js'
+import type { BackupEntry } from '../../services/chat/db.js'
+import {
+  getBackupDays,
+  getBackupKeep,
+  getLastBackupAt,
+  maybeAutoBackup,
+  pruneBackups,
+  setBackupDays,
+  setBackupKeep,
+} from '../../services/chat/autoBackup.js'
 import { useIsMobile } from '../../app/viewport.js'
 import { useChatStore } from '../../services/chat/store.js'
-import { DIM_MAX, useDisplay, useTtsEngine, ZOOM_MAX, ZOOM_MIN } from '../../services/chat/extras.js'
+import {
+  DIM_MAX,
+  useAutoRead,
+  useDisplay,
+  useTtsEngine,
+  ZOOM_MAX,
+  ZOOM_MIN,
+} from '../../services/chat/extras.js'
 import { API_ORIGIN } from '../../services/api/client.js'
+import { saveFile } from '../../services/download.js'
+import { SessionExportDialog } from '../session/SessionExportDialog.js'
 import { regionCodes, getRegionName, provinces } from '../../services/location.js'
 import {
   isChineseBrowser,
@@ -109,30 +131,22 @@ const SettingsContent = ({
               <LocaleSetting />
               <TtsVoiceSetting />
               <TtsEngineSetting />
+              <SystemVoiceSetting />
+              <AutoReadSetting />
               <SystemTtsSetting />
               <BalanceSetting />
               <LocationSetting />
+              <AboutSetting />
             </>
           ) : (
             <>
               <ApiKeyField editor={apiKeyEditor} />
               <ImportHistory historyImport={historyImport} disabled={historyBusy} />
               <ExportHistory disabled={historyBusy} />
-              <SettingCell
-                label={t('deleteAllSessions')}
-                status={null}
-                action={
-                  <Button
-                    variant="dangerOutlined"
-                    size="m"
-                    className={styles.cellButton}
-                    disabled={historyBusy}
-                    onClick={historyDelete.open}
-                  >
-                    {t('delete')}
-                  </Button>
-                }
-              />
+              <ExportSessionSetting />
+              <SettingsBackupSetting disabled={historyBusy} />
+              <BackupSetting disabled={historyBusy} />
+              <DangerZone historyDelete={historyDelete} disabled={historyBusy} />
               {isMobile ? <ApiKeyConfirm editor={apiKeyEditor} /> : null}
             </>
           )}
@@ -349,6 +363,112 @@ const DisplaySetting = () => {
   )
 }
 
+/** 系统语音：列出手机里已安装的 TTS 引擎，可切换 */
+const SystemVoiceSetting = () => {
+  const enginePackage = useTtsEngine((state) => state.enginePackage)
+  const setEnginePackage = useTtsEngine((state) => state.setEnginePackage)
+  const [engines, setEngines] = useState<{ package: string; label: string }[]>([])
+  const [available, setAvailable] = useState(false)
+  useEffect(() => {
+    const bridge = (
+      window as unknown as {
+        AndroidTTS?: { listEngines?: () => string; setEngine?: (pkg: string) => void }
+      }
+    ).AndroidTTS
+    if (!bridge || typeof bridge.listEngines !== 'function') {
+      return
+    }
+    setAvailable(true)
+    try {
+      const parsed: unknown = JSON.parse(bridge.listEngines())
+      if (Array.isArray(parsed)) {
+        setEngines(
+          parsed
+            .filter(
+              (item): item is { package: string; label: string } =>
+                Boolean(
+                  item &&
+                    typeof item === 'object' &&
+                    typeof (item as { package?: unknown }).package === 'string' &&
+                    typeof (item as { label?: unknown }).label === 'string'
+                )
+            )
+            .map((item) => ({ package: item.package, label: item.label }))
+        )
+      }
+    } catch {
+      /* ignore */
+    }
+  }, [])
+  return (
+    <SettingCell
+      label="系统语音引擎"
+      description={
+        available
+          ? engines.length > 0
+            ? '选择手机上已安装的 TTS 引擎（不选 = 系统默认）'
+            : '没有读到已安装的 TTS 引擎'
+          : '当前环境没有系统语音桥（浏览器里不可用）'
+      }
+      status={null}
+      action={
+        <Select
+          ariaLabel="系统语音引擎"
+          value={enginePackage}
+          options={[
+            { value: '', label: '系统默认' },
+            ...engines.map((item) => ({ value: item.package, label: item.label })),
+          ]}
+          onChange={(value) => {
+            setEnginePackage(value)
+            try {
+              const bridge = (
+                window as unknown as { AndroidTTS?: { setEngine?: (pkg: string) => void } }
+              ).AndroidTTS
+              bridge?.setEngine?.(value)
+            } catch {
+              /* ignore */
+            }
+          }}
+        />
+      }
+    />
+  )
+}
+
+/** 自动朗读新回复的三档模式 */
+const AutoReadSetting = () => {
+  const mode = useAutoRead((state) => state.mode)
+  const setMode = useAutoRead((state) => state.setMode)
+  return (
+    <SettingCell
+      label="自动朗读新回复"
+      description={
+        mode === 'off'
+          ? '关闭：不自动读'
+          : mode === 'session'
+            ? '仅当前会话：在本对话里回复生成完就自动读'
+            : '所有会话：后台完成的回复也会读'
+      }
+      status={null}
+      action={
+        <Select
+          ariaLabel="自动朗读新回复"
+          value={mode}
+          options={[
+            { value: 'off', label: '关闭' },
+            { value: 'session', label: '仅当前会话' },
+            { value: 'always', label: '所有会话' },
+          ]}
+          onChange={(value) =>
+            setMode(value === 'always' ? 'always' : value === 'session' ? 'session' : 'off')
+          }
+        />
+      }
+    />
+  )
+}
+
 /** 朗读引擎：系统 TTS（APK）或 DeepSeek 在线语音 */
 const TtsEngineSetting = () => {
   const engine = useTtsEngine((state) => state.engine)
@@ -397,10 +517,18 @@ const SystemTtsSetting = () => {
             try {
               const bridge = (
                 window as unknown as {
-                  AndroidTTS?: { speak?: (text: string, lang?: string) => void }
+                  AndroidTTS?: {
+                    speak?: (text: string, lang?: string, rate?: number, pitch?: number) => void
+                  }
                 }
               ).AndroidTTS
-              bridge?.speak?.('这是一段测试语音，能听到就说明系统语音通了。', 'zh-CN')
+              const { rate, pitch } = useTtsEngine.getState()
+              bridge?.speak?.(
+                '这是一段测试语音，能听到就说明系统语音通了。',
+                'zh-CN',
+                rate,
+                pitch
+              )
             } catch {
               /* ignore */
             }
@@ -775,12 +903,7 @@ const ExportHistory = ({ disabled }: { disabled: boolean }) => {
     setStatus(null)
     try {
       const { name, blob } = await exportHistory()
-      const url = URL.createObjectURL(blob)
-      const link = document.createElement('a')
-      link.href = url
-      link.download = name
-      link.click()
-      setTimeout(() => URL.revokeObjectURL(url), 10_000)
+      await saveFile(blob, name)
     } catch (error) {
       setStatus(errorStatus('historyExportFailed', error))
     } finally {
@@ -806,5 +929,417 @@ const ExportHistory = ({ disabled }: { disabled: boolean }) => {
         </Button>
       }
     />
+  )
+}
+
+const ExportSessionSetting = () => {
+  const [exporting, setExporting] = useState(false)
+  const session = useChatStore((state) =>
+    state.activeId !== null && Object.hasOwn(state.sessionCache, state.activeId)
+      ? state.sessionCache[state.activeId]
+      : undefined
+  )
+  return (
+    <>
+      <SettingCell
+        label="导出当前对话"
+        description="勾选轮次导出 Markdown、复制成新对话，或导出含全部分支的对话"
+        status={null}
+        action={
+          <Button
+            variant="outlined"
+            size="m"
+            className={styles.cellButton}
+            disabled={!session}
+            onClick={() => setExporting(true)}
+          >
+            导出 / 迁移…
+          </Button>
+        }
+      />
+      {session && exporting ? (
+        <SessionExportDialog session={session} onClose={() => setExporting(false)} />
+      ) : null}
+    </>
+  )
+}
+
+const SETTINGS_BACKUP_PREFIXES = ['chat-demo:', 'dsh-ext:']
+
+const collectSettings = (): Record<string, string> => {
+  const data: Record<string, string> = {}
+  for (let index = 0; index < localStorage.length; index += 1) {
+    const key = localStorage.key(index)
+    if (!key) {
+      continue
+    }
+    if (key === 'chat-demo:api-key' || key.startsWith('dsh-ext:draft:')) {
+      continue
+    }
+    if (!SETTINGS_BACKUP_PREFIXES.some((prefix) => key.startsWith(prefix))) {
+      continue
+    }
+    const value = localStorage.getItem(key)
+    if (value !== null) {
+      data[key] = value
+    }
+  }
+  return data
+}
+
+/** 设置备份：导出/导入本机的界面与朗读等设置（不含 API key 与对话）。 */
+const SettingsBackupSetting = ({ disabled }: { disabled: boolean }) => {
+  const inputRef = useRef<HTMLInputElement>(null)
+  return (
+    <SettingCell
+      label="设置备份"
+      description="导出/导入本机设置（主题、字号、朗读、余额提醒等；不含 API key 与对话）"
+      status={null}
+      action={
+        <>
+          <Button
+            variant="outlined"
+            size="m"
+            className={styles.cellButton}
+            disabled={disabled}
+            onClick={() => {
+              void saveFile(
+                JSON.stringify(collectSettings(), null, 2),
+                'chat-demo-plus-settings.json',
+                'application/json'
+              )
+            }}
+          >
+            导出设置
+          </Button>
+          <Button
+            variant="outlined"
+            size="m"
+            className={styles.cellButton}
+            disabled={disabled}
+            onClick={() => inputRef.current?.click()}
+          >
+            导入设置
+          </Button>
+          <input
+            ref={inputRef}
+            type="file"
+            accept=".json,application/json"
+            hidden
+            onChange={async (event) => {
+              const file = event.target.files?.[0]
+              event.target.value = ''
+              if (!file) {
+                return
+              }
+              try {
+                const parsed: unknown = JSON.parse(await file.text())
+                if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+                  throw new Error('bad settings file')
+                }
+                let count = 0
+                for (const [key, value] of Object.entries(parsed as Record<string, unknown>)) {
+                  if (
+                    typeof value !== 'string' ||
+                    key === 'chat-demo:api-key' ||
+                    key.startsWith('dsh-ext:draft:') ||
+                    !SETTINGS_BACKUP_PREFIXES.some((prefix) => key.startsWith(prefix))
+                  ) {
+                    continue
+                  }
+                  localStorage.setItem(key, value)
+                  count += 1
+                }
+                if (count === 0) {
+                  throw new Error('empty settings file')
+                }
+                location.reload()
+              } catch {
+                showToast({ key: 'historyImportFailed', type: 'error' })
+              }
+            }}
+          />
+        </>
+      }
+    />
+  )
+}
+
+/** 关于：显示应用版本（来自 APK 桥） */
+const AboutSetting = () => {
+  const [version, setVersion] = useState('')
+  useEffect(() => {
+    try {
+      const bridge = (window as unknown as { AndroidUI?: { getVersion?: () => string } }).AndroidUI
+      const value = bridge?.getVersion?.()
+      setVersion(typeof value === 'string' && value ? value : '网页预览')
+    } catch {
+      setVersion('网页预览')
+    }
+  }, [])
+  return (
+    <SettingCell
+      label="关于"
+      description={
+        'Chat Demo Plus · v' + (version || '…') + ' · 基于 deepseek-ai/chat-demo 的非官方修改版'
+      }
+      status={null}
+      action={null}
+    />
+  )
+}
+
+const formatBackupTime = (time: number) => {
+  const date = new Date(time)
+  const pad = (value: number) => String(value).padStart(2, '0')
+  return (
+    date.getFullYear() +
+    '-' +
+    pad(date.getMonth() + 1) +
+    '-' +
+    pad(date.getDate()) +
+    ' ' +
+    pad(date.getHours()) +
+    ':' +
+    pad(date.getMinutes())
+  )
+}
+
+const formatBytes = (bytes: number) => {
+  if (bytes < 1024) {
+    return bytes + ' B'
+  }
+  if (bytes < 1024 * 1024) {
+    return Math.round(bytes / 1024) + ' KB'
+  }
+  return (bytes / 1024 / 1024).toFixed(2) + ' MB'
+}
+
+/** 本地自动备份：间隔、保留份数、列表、立即备份、导出/恢复/删除 */
+const BackupSetting = ({ disabled }: { disabled: boolean }) => {
+  const [days, setDays] = useState(() => getBackupDays())
+  const [keep, setKeepState] = useState(() => getBackupKeep())
+  const [list, setList] = useState<BackupEntry[] | null>(null)
+  const [busy, setBusy] = useState(false)
+  const lastAt = getLastBackupAt()
+  const refresh = async () => {
+    try {
+      setList(await listLocalBackups())
+    } catch {
+      setList([])
+    }
+  }
+  useEffect(() => {
+    void refresh()
+  }, [])
+  return (
+    <>
+      <SettingCell
+        label="自动备份（应用内）"
+        description={
+          '和「导出所有历史对话」是同一份整库数据，只是自动存进应用自己的备份区 · 每 ' +
+          (days > 0 ? days + ' 天' : '（关闭）') +
+          ' 备份一次' +
+          (lastAt > 0 ? ' · 上次 ' + formatBackupTime(lastAt) : '')
+        }
+        status={null}
+        action={
+          <Select
+            ariaLabel="自动备份间隔"
+            value={String(days)}
+            options={[
+              { value: '0', label: '关闭' },
+              { value: '1', label: '每 1 天' },
+              { value: '3', label: '每 3 天' },
+              { value: '7', label: '每 7 天' },
+            ]}
+            onChange={(value) => {
+              const next = Number(value)
+              setDays(next)
+              setBackupDays(next)
+            }}
+          />
+        }
+      />
+      <SettingCell
+        label="备份保留份数"
+        description="超过份数时自动删掉最早的备份"
+        status={null}
+        action={
+          <Select
+            ariaLabel="备份保留份数"
+            value={String(keep)}
+            options={[1, 2, 3, 5, 10].map((n) => ({ value: String(n), label: n + ' 份' }))}
+            onChange={(value) => {
+              const next = Number(value)
+              setKeepState(next)
+              setBackupKeep(next)
+              void pruneBackups(next)
+            }}
+          />
+        }
+      />
+      <SettingCell
+        label="本地备份"
+        description={
+          list === null
+            ? '读取中…'
+            : list.length === 0
+              ? '还没有备份'
+              : '共 ' + list.length + ' 份（整库 ZIP，含图片；可导出或恢复）'
+        }
+        status={null}
+        action={
+          <Button
+            variant="outlined"
+            size="m"
+            className={styles.cellButton}
+            disabled={disabled || busy}
+            onClick={async () => {
+              setBusy(true)
+              try {
+                await maybeAutoBackup(true)
+                await refresh()
+              } finally {
+                setBusy(false)
+              }
+            }}
+          >
+            立即备份
+          </Button>
+        }
+      />
+      {list && list.length > 0 ? (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+          {list.map((entry) => (
+            <div
+              key={entry.id}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: 8,
+                fontSize: 12,
+                padding: '2px 0',
+              }}
+            >
+              <span
+                style={{
+                  flex: 1,
+                  minWidth: 0,
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                  whiteSpace: 'nowrap',
+                }}
+              >
+                {formatBackupTime(entry.createdAt)} · {formatBytes(entry.blob.size)}
+              </span>
+              <Button
+                size="s"
+                variant="outlined"
+                disabled={disabled || busy}
+                onClick={() => void saveFile(entry.blob, entry.name)}
+              >
+                导出
+              </Button>
+              <Button
+                size="s"
+                variant="outlined"
+                disabled={disabled || busy}
+                onClick={async () => {
+                  if (!window.confirm('用这份备份覆盖当前全部对话？当前未备份的内容会丢失。')) {
+                    return
+                  }
+                  setBusy(true)
+                  try {
+                    await restoreLocalBackup(entry.id)
+                    location.reload()
+                  } catch {
+                    showToast({ key: 'historyImportFailed', type: 'error' })
+                    setBusy(false)
+                  }
+                }}
+              >
+                恢复
+              </Button>
+              <Button
+                size="s"
+                variant="dangerOutlined"
+                disabled={disabled || busy}
+                onClick={async () => {
+                  if (!window.confirm('删除这份备份？')) {
+                    return
+                  }
+                  await deleteLocalBackup(entry.id)
+                  await refresh()
+                }}
+              >
+                删除
+              </Button>
+            </div>
+          ))}
+        </div>
+      ) : null}
+    </>
+  )
+}
+
+/** 危险操作默认收起：需要点「展开」才会出现「删除全部对话」 */
+const DangerZone = ({
+  historyDelete,
+  disabled,
+}: {
+  historyDelete: ReturnType<typeof useHistoryDelete>
+  disabled: boolean
+}) => {
+  const t = useTranslate()
+  const [open, setOpen] = useState(false)
+  if (!open) {
+    return (
+      <SettingCell
+        label="危险操作"
+        description="删除全部对话等不可恢复的操作（默认收起）"
+        status={null}
+        action={
+          <Button
+            variant="outlined"
+            size="m"
+            className={styles.cellButton}
+            disabled={disabled}
+            onClick={() => setOpen(true)}
+          >
+            展开
+          </Button>
+        }
+      />
+    )
+  }
+  return (
+    <>
+      <SettingCell
+        label="危险操作"
+        description="点下面的按钮并再次确认才会执行"
+        status={null}
+        action={
+          <Button variant="outlined" size="s" onClick={() => setOpen(false)}>
+            收起
+          </Button>
+        }
+      />
+      <SettingCell
+        label={t('deleteAllSessions')}
+        status={null}
+        action={
+          <Button
+            variant="dangerOutlined"
+            size="m"
+            className={styles.cellButton}
+            disabled={disabled}
+            onClick={historyDelete.open}
+          >
+            {t('delete')}
+          </Button>
+        }
+      />
+    </>
   )
 }
