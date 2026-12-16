@@ -21,7 +21,7 @@
 - **每条回答的用量**：点回答操作栏的硬币图标，看该条回答的输入 / 缓存命中 / 未命中 / 输出 tokens、估算费用、上下文占用；刷新按钮后面常驻该回答自己的上下文百分比
 - **会话用量合计**：分支树面板顶部显示本会话所有分支的回答数、输入/输出 tokens 与估算费用
 - **上下文压缩 / 前情提要**：把前面的对话压成一张可编辑的「前情提要」卡（附在系统提示词后）；旧消息全部保留在分支树。手动入口在分支树底部；设置 → 高级可选「无感自动」并设阈值与保留轮次（默认阈值空 = 不自动压缩）；用到 90% 顶部提示，叉掉后最后一条的上下文百分比变橙色大字；卡上可「切回压缩前」、展开被压掉的 N 轮完整问答（每次 20 轮）；自动压缩提示带「切回压缩前」；大对话分支树列出根分支；搜「前情提要」可直接搜到摘要
-- **MCP 记忆（Ombre）**：设置 → 高级填 MCP 地址（streamable HTTP，末尾 /mcp）与可选令牌，可测试连接；提问前自动用问题调 `breath` 检索，结果附在系统提示词后；回答后自动调 `hold` 写入（可分别开关）；连不上静默降级，不影响聊天；「这轮我看到了什么」预览也会显示实际检索到的记忆。不接 MCP 时完全是原来的聊法
+- **MCP 记忆（Ombre）**：设置 → 高级填 MCP 地址（streamable HTTP，末尾 /mcp；同一 WiFi 下可用 `http://电脑IP:8000/mcp`，或 https 隧道）与可选令牌，可测试连接；提问前自动用问题调 `breath` 检索，结果附在系统提示词后；回答后自动调 `hold` 写入（可分别开关）；连不上静默降级，不影响聊天；「这轮我看到了什么」预览也会显示实际检索到的记忆。不接 MCP 时完全是原来的聊法
 - **这轮我看到了什么**：分支树面板底部预览下次发送给模型的上下文（系统提示词、历史消息、时间/位置快照、下一条提问），与实际发送用同一套转换规则
 - **朗读**：Android 系统 TTS（长文自动分段排队、可选已安装的 TTS 引擎、长文可读）、DeepSeek 在线语音（可切换）、自动朗读新回复开关（关闭 / 仅当前会话 / 所有会话）
 - **显示**：字号缩放（85%–130%，通过 WebView 的 setTextZoom）、夜间遮罩（0–90% 滑块）
@@ -80,17 +80,17 @@ NODE_ENV=production pnpm exec rspack build -c rspack.config.ts
 ## 安全与验证
 
 - **权限**：APK 只申请 `android.permission.INTERNET`，没有存储、通讯录、位置、相机、麦克风等权限。
-- **联网**：只有 `https://api.deepseek.com`（聊天、文件上传、余额、DeepSeek 在线语音）；另有一个「去充值」外链 `https://platform.deepseek.com/top_up`，只在你点击时用浏览器打开。没有统计、广告或第三方服务器。
+- **联网**：聊天只连 `https://api.deepseek.com`（聊天、文件上传、余额、DeepSeek 在线语音）；另有一个「去充值」外链 `https://platform.deepseek.com/top_up`，只在你点击时用浏览器打开。没有统计、广告或第三方服务器。**如果你在 设置 → 高级 → MCP 记忆 里填了地址并启用**，App 才会直接连你填的 MCP 服务器（支持同一 WiFi 下的 `http://` 地址，所以 manifest 打开了 `usesCleartextTraffic`，WebView 也允许混合内容）；建议只在可信家庭 WiFi 下使用局域网明文地址，不要用公共网络。不启用 MCP 时不会发起任何额外连接。
 - **数据**：对话与设置都存在手机本地（WebView 的 IndexedDB / localStorage），不会上传到除 DeepSeek API 以外的地方。
 
-当前发布版 **v4.5**（`release/ChatDemoPlus-v4.5.apk`，1,964,015 字节）：
+当前发布版 **v4.6**（`release/ChatDemoPlus-v4.6.apk`，1,964,015 字节）：
 
-- SHA-256：`361972D8B785CE6861AAAB440C2415EBD4741751214443B7C0695E9D4CD29082`
+- SHA-256：`FFBAB784818B37372347C6DEDE42CB67377E26ECE04B14A441620AD2CEE67DF1`
 - 签名证书 SHA-256：`d27b8b4e3f941253e4d77a233ffbea2e5a4a1d6ca997233ed9b3524b75036a5c`（自签，CN=chatdemo, O=local）
 - 正式版已关闭 WebView 调试（不调用 `WebView.setWebContentsDebuggingEnabled`）
 - 壳源码曾请 DeepSeek 官方 App 的 AI 阅读过，结论是行为克制、未发现后门；仅作参考，不是官方认证
 
-核对方法：下载后比对 SHA-256（Windows：`certutil -hashfile ChatDemoPlus-v4.5.apk SHA256`），或用 `apksigner verify --print-certs` 查看签名证书；也可以根据本仓库的源码和 `android/build.ps1` 自行构建（本项目没有 build.gradle，minSdk/target 写在 `android/AndroidManifest.xml`：minSdk 24、target 29，权限只有 INTERNET）。
+核对方法：下载后比对 SHA-256（Windows：`certutil -hashfile ChatDemoPlus-v4.6.apk SHA256`），或用 `apksigner verify --print-certs` 查看签名证书；也可以根据本仓库的源码和 `android/build.ps1` 自行构建（本项目没有 build.gradle，minSdk/target 写在 `android/AndroidManifest.xml`：minSdk 24、target 29，权限只有 INTERNET）。
 
 ### 发布签名与升级
 

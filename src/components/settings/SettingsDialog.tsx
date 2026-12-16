@@ -1393,7 +1393,7 @@ const McpSetting = () => {
     <>
       <SettingCell
         label="MCP 记忆（Ombre）"
-        description="接入外部 MCP 记忆库：提问前自动检索、回答后自动写入；连不上会静默跳过，不影响聊天。Ombre 需以 streamable-http 方式运行，地址一般以 /mcp 结尾。"
+        description="接入外部 MCP 记忆库：提问前自动检索、回答后自动写入；连不上会静默跳过，不影响聊天。Ombre 需以 streamable-http 方式运行，地址一般以 /mcp 结尾；可以是同一 WiFi 下 http://电脑IP:8000/mcp，也可以是 https 隧道。"
         status={null}
         action={
           <Select
