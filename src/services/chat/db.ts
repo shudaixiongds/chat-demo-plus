@@ -304,13 +304,60 @@ const cloneSessionWithNewIds = (session: Session): Session => {
   return { ...session, id: createId(), messages, rootMessageId: root }
 }
 
+const feedHash = (hash: number, text: string): number => {
+  let h = hash
+  for (let i = 0; i < text.length; i += 1) {
+    h ^= text.charCodeAt(i)
+    h = Math.imul(h, 16777619)
+  }
+  return h
+}
+
+/** 会话内容指纹：标题 + 全部消息内容（忽略 id、时间、分支结构）。 */
+const sessionFingerprint = (session: Session): string => {
+  let h1 = 2166136261
+  let h2 = 0x9e3779b9
+  const feed = (text: string) => {
+    h1 = feedHash(h1, text)
+    h2 = feedHash(h2, text + '\u0000')
+  }
+  feed(session.title ?? '')
+  for (const message of session.messages) {
+    feed(message.role)
+    if (message.role === 'user') {
+      feed(message.content)
+      for (const file of message.files) {
+        feed(file.name)
+        feed(String(file.size))
+        feed(file.isImage ? 'i' : 'f')
+      }
+    } else {
+      for (const block of message.blocks) {
+        if (block.type === 'text') {
+          feed('t' + block.text)
+        } else if (block.type === 'thinking') {
+          feed('k' + block.thinking)
+        } else {
+          feed('o' + block.type)
+        }
+      }
+    }
+    feed('\u0001')
+  }
+  return h1.toString(16) + '-' + h2.toString(16) + '-' + session.messages.length
+}
+
 /**
  * 追加导入：把暂存里的会话/文件并入现有数据，不清空已有会话。
- * 遇到已有同一 id 的会话时，给导入的会话换一套新 id 再放入（不覆盖原会话）。
- * 返回本次新加入的会话摘要。
+ * dedupe=true 时跳过与现有会话（或此前已加入的会话）内容完全相同的会话，不新增副本；
+ * 同 id 但内容不同的仍作为新副本加入（新 id）。
+ * 返回本次新加入的会话摘要与被跳过的数量。
  */
-export const mergeStaging = async (): Promise<SessionSummary[]> => {
+export const mergeStaging = async (
+  dedupe = false
+): Promise<{ added: SessionSummary[]; skipped: number }> => {
   const added: SessionSummary[] = []
+  let skipped = 0
   const tx = (await getDB()).transaction(
     ['sessions', 'sessionSummaries', 'files', 'sessionsStaging', 'filesStaging'],
     'readwrite'
@@ -328,12 +375,30 @@ export const mergeStaging = async (): Promise<SessionSummary[]> => {
     const usedIds = new Set(
       (await summariesStore.getAll()).map((summary) => summary.id)
     )
+    const seen = new Set<string>()
+    if (dedupe) {
+      for (
+        let cursor = await sessionsStore.openCursor();
+        cursor;
+        cursor = await cursor.continue()
+      ) {
+        seen.add(sessionFingerprint(cursor.value as Session))
+      }
+    }
     for (
       let cursor = await tx.objectStore('sessionsStaging').openCursor();
       cursor;
       cursor = await cursor.continue()
     ) {
       const staged = cursor.value as Session
+      if (dedupe) {
+        const fingerprint = sessionFingerprint(staged)
+        if (seen.has(fingerprint)) {
+          skipped += 1
+          continue
+        }
+        seen.add(fingerprint)
+      }
       const session = usedIds.has(staged.id) ? cloneSessionWithNewIds(staged) : staged
       usedIds.add(session.id)
       await sessionsStore.put(session)
@@ -348,7 +413,7 @@ export const mergeStaging = async (): Promise<SessionSummary[]> => {
     throw error
   }
   await tx.done
-  return added
+  return { added, skipped }
 }
 
 /** 本地存储失败不打断对话，只在控制台留痕 */

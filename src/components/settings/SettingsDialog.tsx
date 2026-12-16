@@ -39,7 +39,8 @@ import {
   ZOOM_MAX,
   ZOOM_MIN,
 } from '../../services/chat/extras.js'
-import { API_ORIGIN } from '../../services/api/client.js'
+import { useBalance } from '../../services/balance.js'
+import { avatarFromFile, usePersona } from '../../services/chat/persona.js'
 import { saveFile } from '../../services/download.js'
 import { SessionExportDialog } from '../session/SessionExportDialog.js'
 import { regionCodes, getRegionName, provinces } from '../../services/location.js'
@@ -128,6 +129,7 @@ const SettingsContent = ({
             <>
               <ThemeSetting />
               <DisplaySetting />
+              <PersonaSetting />
               <LocaleSetting />
               <TtsVoiceSetting />
               <TtsEngineSetting />
@@ -544,63 +546,25 @@ const SystemTtsSetting = () => {
 
 /** 账户余额与余额不足提醒阈值 */
 const BalanceSetting = () => {
-  const apiKey = useSettings((state) => state.apiKey)
-  const [balance, setBalance] = useState<{ value: number | null; error?: string } | null>(null)
-  const [warn, setWarn] = useState(() => {
-    try {
-      const value = Number(localStorage.getItem('dsh-ext:balance-warn'))
-      return Number.isFinite(value) ? Math.max(0, value) : 0
-    } catch {
-      return 0
-    }
-  })
-  const query = () => {
-    if (!apiKey) {
-      setBalance({ value: null, error: '未配置 API key' })
-      return
-    }
-    setBalance(null)
-    void fetch(`${API_ORIGIN}/user/balance`, {
-      headers: { Authorization: `Bearer ${apiKey}` },
-    })
-      .then((response) => (response.ok ? response.json() : Promise.reject(new Error('HTTP'))))
-      .then((data: unknown) => {
-        const infos = (data as { balance_infos?: unknown } | null)?.balance_infos
-        const list = Array.isArray(infos) ? (infos as Array<Record<string, unknown>>) : []
-        const cny = list.find((item) => item.currency === 'CNY') ?? list[0]
-        const value = cny ? Number(cny.total_balance) : Number.NaN
-        setBalance({
-          value: Number.isFinite(value) ? value : null,
-          error: Number.isFinite(value) ? undefined : '没有余额数据',
-        })
-      })
-      .catch(() => setBalance({ value: null, error: '余额获取失败' }))
-  }
+  const value = useBalance((state) => state.value)
+  const error = useBalance((state) => state.error)
+  const warn = useBalance((state) => state.warn)
+  const loading = useBalance((state) => state.loading)
+  const setWarn = useBalance((state) => state.setWarn)
+  const refresh = useBalance((state) => state.refresh)
   useEffect(() => {
-    query()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [apiKey])
-  useEffect(() => {
-    try {
-      localStorage.setItem('dsh-ext:balance-warn', String(warn))
-    } catch {
-      /* ignore */
-    }
-  }, [warn])
-  const low = balance !== null && balance.value !== null && warn > 0 && balance.value < warn
+    void refresh()
+  }, [refresh])
+  const low = value !== null && warn > 0 && value < warn
   return (
     <SettingCell
       label="账户余额"
       description={
-        (balance === null
-          ? '查询中…'
-          : balance.error
-            ? balance.error
-            : '¥' + (balance.value ?? 0).toFixed(2)) +
+        (loading || value === null ? error ?? '查询中…' : error ?? '¥' + value.toFixed(2)) +
         (low ? ' ⚠ 低于提醒值，该充值啦' : '') +
         '（提醒阈值 ¥' +
         warn +
-        '，设 0 关闭）'
+        '，设 0 关闭；每条回答完成后检查一次）'
       }
       status={null}
       action={
@@ -613,11 +577,11 @@ const BalanceSetting = () => {
             aria-label="余额提醒阈值"
             style={{ width: 64 }}
             onChange={(event) => {
-              const value = Number(event.target.value)
-              setWarn(Number.isFinite(value) && value >= 0 ? value : 0)
+              const next = Number(event.target.value)
+              setWarn(Number.isFinite(next) && next >= 0 ? next : 0)
             }}
           />
-          <Button variant="outlined" size="m" onClick={query}>
+          <Button variant="outlined" size="m" onClick={() => void refresh()}>
             刷新
           </Button>
         </div>
@@ -649,13 +613,31 @@ const TtsVoiceSetting = () => {
   )
 }
 
-/** 覆盖导入的二次确认，叠在设置弹窗上 */
+/** 导入方式选择（追加存副本 / 追加跳过重复 / 覆盖），叠在设置弹窗上 */
 const ImportConfirm = ({
   historyImport,
 }: {
   historyImport: ReturnType<typeof useHistoryImport>
 }) => {
   const t = useTranslate()
+  const [mode, setMode] = useState<'append' | 'append-dedupe' | 'replace'>('append')
+  const options: { value: typeof mode; label: string; description: string }[] = [
+    {
+      value: 'append',
+      label: t('historyImportModeAppendCopy'),
+      description: '保留现有对话；重复的会话也全部加进来（存副本）',
+    },
+    {
+      value: 'append-dedupe',
+      label: t('historyImportModeAppendDedupe'),
+      description: '保留现有对话；标题和全部内容完全一样的会话跳过（内容有新版本的仍作为新副本导入）',
+    },
+    {
+      value: 'replace',
+      label: t('historyImportModeReplace'),
+      description: '清空现有对话后再导入',
+    },
+  ]
   return (
     <Modal
       title={t('historyImportConfirmTitle')}
@@ -666,20 +648,41 @@ const ImportConfirm = ({
           <Button variant="outlined" size="m" autoFocus onClick={historyImport.cancel}>
             {t('cancel')}
           </Button>
-          <Button variant="outlined" size="m" onClick={() => void historyImport.confirm('append')}>
-            {t('historyImportAppendOnly')}
-          </Button>
-          <Button
-            variant="dangerOutlined"
-            size="m"
-            onClick={() => void historyImport.confirm('replace')}
-          >
-            {t('historyImportReplaceAll')}
+          <Button variant="outlined" size="m" onClick={() => void historyImport.confirm(mode)}>
+            {t('historyImportConfirm')}
           </Button>
         </>
       }
     >
       <div className={styles.importConfirmText}>{t('historyImportConfirmDescription')}</div>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginTop: 12 }}>
+        {options.map((option) => (
+          <label
+            key={option.value}
+            style={{
+              display: 'flex',
+              alignItems: 'flex-start',
+              gap: 8,
+              fontSize: 13,
+              lineHeight: 1.5,
+              cursor: 'pointer',
+            }}
+          >
+            <input
+              type="radio"
+              name="history-import-mode"
+              checked={mode === option.value}
+              onChange={() => setMode(option.value)}
+              style={{ marginTop: 3 }}
+            />
+            <span>
+              {option.label}
+              <br />
+              <span style={{ fontSize: 12, opacity: 0.75 }}>{option.description}</span>
+            </span>
+          </label>
+        ))}
+      </div>
     </Modal>
   )
 }
@@ -785,7 +788,7 @@ const useHistoryImport = () => {
   const [status, setStatus] = useState<Status>(null)
   const importing = useRef(false)
 
-  const confirm = async (mode: 'replace' | 'append') => {
+  const confirm = async (mode: 'replace' | 'append' | 'append-dedupe') => {
     if (!file || importing.current) {
       return
     }
@@ -794,12 +797,22 @@ const useHistoryImport = () => {
     setProgress({ processed: 0 })
     setStatus(null)
     try {
-      const count = await importHistory(
+      const result = await importHistory(
         file,
         (processed, total) => setProgress({ processed, total }),
         mode
       )
-      setStatus({ key: count === 1 ? 'historyImportedOne' : 'historyImported', params: { count } })
+      setStatus({
+        key:
+          result.skipped > 0
+            ? result.count === 1
+              ? 'historyImportedSkippedOne'
+              : 'historyImportedSkipped'
+            : result.count === 1
+              ? 'historyImportedOne'
+              : 'historyImported',
+        params: { count: result.count, skipped: result.skipped },
+      })
     } catch {
       setStatus({ key: 'historyImportFailed', error: true })
     } finally {
@@ -1072,6 +1085,124 @@ const SettingsBackupSetting = ({ disabled }: { disabled: boolean }) => {
         </>
       }
     />
+  )
+}
+
+/** 头像选择（选图 → 裁成小方形；清除恢复默认）。 */
+const AvatarPicker = ({
+  avatar,
+  onPick,
+  onClear,
+}: {
+  avatar: string
+  onPick: (file: File) => void
+  onClear: () => void
+}) => {
+  const inputRef = useRef<HTMLInputElement>(null)
+  return (
+    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+      {avatar ? (
+        <img
+          src={avatar}
+          alt=""
+          style={{ width: 28, height: 28, borderRadius: '50%', objectFit: 'cover' }}
+        />
+      ) : null}
+      <Button
+        variant="outlined"
+        size="m"
+        className={styles.cellButton}
+        onClick={() => inputRef.current?.click()}
+      >
+        {avatar ? '更换' : '选择图片'}
+      </Button>
+      {avatar ? (
+        <Button variant="outlined" size="m" className={styles.cellButton} onClick={onClear}>
+          清除
+        </Button>
+      ) : null}
+      <input
+        ref={inputRef}
+        type="file"
+        accept="image/*"
+        hidden
+        onChange={(event) => {
+          const file = event.target.files?.[0]
+          event.target.value = ''
+          if (file) {
+            onPick(file)
+          }
+        }}
+      />
+    </div>
+  )
+}
+
+/** 可选的名字头像：只影响显示，不改系统提示词；都留空时保持原样。 */
+const PersonaSetting = () => {
+  const persona = usePersona()
+  const pickAvatar = (field: 'meAvatar' | 'aiAvatar', file: File) => {
+    void avatarFromFile(file)
+      .then((url) => persona.setField(field, url))
+      .catch(() => window.alert('头像读取失败'))
+  }
+  return (
+    <>
+      <SettingCell
+        label="名字和头像（可选）"
+        description="只改显示：不会改系统提示词，也不影响模型行为；都留空就和原来完全一样。"
+        status={null}
+        action={null}
+      />
+      <SettingCell
+        label="我的名字"
+        status={null}
+        action={
+          <input
+            value={persona.meName}
+            aria-label="我的名字"
+            placeholder="默认不显示"
+            style={{ width: 140 }}
+            onChange={(event) => persona.setField('meName', event.target.value)}
+          />
+        }
+      />
+      <SettingCell
+        label="我的头像"
+        status={null}
+        action={
+          <AvatarPicker
+            avatar={persona.meAvatar}
+            onPick={(file) => pickAvatar('meAvatar', file)}
+            onClear={() => persona.setField('meAvatar', '')}
+          />
+        }
+      />
+      <SettingCell
+        label="助手名字"
+        status={null}
+        action={
+          <input
+            value={persona.aiName}
+            aria-label="助手名字"
+            placeholder="默认不显示"
+            style={{ width: 140 }}
+            onChange={(event) => persona.setField('aiName', event.target.value)}
+          />
+        }
+      />
+      <SettingCell
+        label="助手头像"
+        status={null}
+        action={
+          <AvatarPicker
+            avatar={persona.aiAvatar}
+            onPick={(file) => pickAvatar('aiAvatar', file)}
+            onClear={() => persona.setField('aiAvatar', '')}
+          />
+        }
+      />
+    </>
   )
 }
 

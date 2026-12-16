@@ -53,6 +53,25 @@ export const UsageCoinIcon = ({ size = 16 }: { size?: number }) => (
   </svg>
 )
 
+/** 低余额时替代硬币的饭碗图标（吃白饭梗）。 */
+export const UsageBowlIcon = ({ size = 16 }: { size?: number }) => (
+  <svg
+    width={size}
+    height={size}
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="1.6"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    aria-hidden="true"
+  >
+    <path d="M6.5 11c.4-3 2.6-5 5.5-5s5.1 2 5.5 5" />
+    <path d="M4 11h16c0 4.4-3.6 7.5-8 7.5S4 15.4 4 11Z" />
+    <path d="M9 18.5h6" />
+  </svg>
+)
+
 /** 单条回答的用量明细（点该回答的硬币图标展开）。 */
 export const UsageDetails = ({ usage }: { usage: UsageLike }) => {
   const contextTokens = contextTokensOf(usage)

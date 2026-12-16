@@ -30,6 +30,8 @@ import {
 } from '../services/chat/extras.js'
 import { getVisibleMessages } from '../services/chat/branches.js'
 import { maybeAutoBackup } from '../services/chat/autoBackup.js'
+import { useBalance } from '../services/balance.js'
+import { BalanceNotice } from '../components/session/BalanceNotice.js'
 import { ExtrasOverlays } from '../components/session/ExtrasOverlays.js'
 import { CollapsedSider } from '../components/sider/CollapsedSider.js'
 import { closeMobileSider } from '../components/sider/mobileSiderState.js'
@@ -86,6 +88,22 @@ export const App = () => {
     void maybeAutoBackup()
     const timer = setInterval(() => void maybeAutoBackup(), 30 * 60 * 1000)
     return () => clearInterval(timer)
+  }, [ready])
+
+  // 每条回答完成后刷新余额（只有回答才会扣钱）；低余额提醒由 BalanceNotice 和回答上的小饭碗显示
+  useEffect(() => {
+    if (!ready) {
+      return
+    }
+    return useChatStore.subscribe((state, previous) => {
+      if (state.importingHistory) {
+        return
+      }
+      const finished = Object.keys(previous.streaming).some((id) => !state.streaming[id])
+      if (finished) {
+        void useBalance.getState().refresh()
+      }
+    })
   }, [ready])
 
   // 自动朗读（所有会话模式）：任何会话的回复从「生成中」结束就朗读最后一条回答
@@ -145,6 +163,7 @@ export const App = () => {
       <div ref={frameRef} className={styles.frame}>
         {isMobile ? <MobileSider /> : siderCollapsed ? null : <Sider />}
         <main className={styles.main}>
+          <BalanceNotice />
           {saveError ? (
             <div className={styles.saveError} role="alert">
               <span>{t('sessionSaveFailed')}</span>

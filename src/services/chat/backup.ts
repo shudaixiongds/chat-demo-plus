@@ -73,27 +73,36 @@ export const restoreLocalBackup = async (
   const file = new File([entry.blob], entry.name || 'backup.zip', {
     type: 'application/zip',
   })
-  return importHistory(file, onProgress)
+  const result = await importHistory(file, onProgress)
+  return result.count
 }
+
+export type HistoryImportResult = { count: number; skipped: number }
 
 /**
  * 先检查 ZIP 格式与版本，校验失败时保留正在生成的回答；
  * 通过后从 ZIP 流式写入暂存，成功后：
  * - mode = 'replace'（默认）：替换原有会话与图片原件；
- * - mode = 'append'：并入现有会话，不覆盖已有对话。
- * 返回本次导入的会话数。
+ * - mode = 'append'：并入现有会话，不覆盖已有对话；
+ * - mode = 'append-dedupe'：并入现有会话，并跳过内容完全相同的会话。
+ * 返回导入数与跳过的重复数。
  */
 export const importHistory = (
   file: File,
   onProgress?: ImportProgressCallback,
-  mode: 'replace' | 'append' = 'replace'
-): Promise<number> =>
+  mode: 'replace' | 'append' | 'append-dedupe' = 'replace'
+): Promise<HistoryImportResult> =>
   enqueueBackup(async () => {
     const { checkArchiveFormat, importArchive } = await import('./history/importArchive.js')
     await checkArchiveFormat(file)
-    return mode === 'append'
-      ? appendHistory(() => importArchive(file, onProgress))
-      : replaceHistory(() => importArchive(file, onProgress))
+    if (mode === 'replace') {
+      const count = await replaceHistory(() => importArchive(file, onProgress))
+      return { count, skipped: 0 }
+    }
+    return appendHistory(
+      () => importArchive(file, onProgress),
+      mode === 'append-dedupe'
+    )
   })
 
 /** 确认删除后调用：以空历史原子替换全部本地会话与附件，保留 API Key 和其他设置。 */

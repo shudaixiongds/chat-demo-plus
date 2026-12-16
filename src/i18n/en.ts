@@ -114,11 +114,16 @@ export const en = {
   historyImportConfirm: 'Import',
   historyImportConfirmTitle: 'Import chat history',
   historyImportConfirmDescription:
-    'The uploaded chat history can be added to your current chats, or replace all current chats. Choose one:',
+    'The uploaded chat history can be added to your current chats, or replace all current chats. Choose how to import:',
   historyImportDescription:
-    'Supports ZIP files exported from DeepSeek. Choose "Add only" to keep existing chats, or "Replace all" to replace local chats and attachments.',
+    'Supports ZIP files exported from DeepSeek. Choose "Add only (keep copies / skip duplicates)" or "Replace all".',
   historyImportAppendOnly: 'Add only',
   historyImportReplaceAll: 'Replace all',
+  historyImportModeAppendCopy: 'Add only (keep copies)',
+  historyImportModeAppendDedupe: 'Add only (skip duplicates)',
+  historyImportModeReplace: 'Replace all',
+  historyImportedSkippedOne: 'Imported 1 chat, skipped {skipped} duplicates',
+  historyImportedSkipped: 'Imported {count} chats, skipped {skipped} duplicates',
   historyImportedOne: 'Imported 1 chat',
   historyImported: 'Imported {count} chats',
   historyImportFailed:

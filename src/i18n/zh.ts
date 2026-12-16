@@ -109,11 +109,16 @@ export const zh = {
   historyImportConfirm: '确认导入',
   historyImportConfirmTitle: '导入历史对话',
   historyImportConfirmDescription:
-    '上传的历史对话可以只添加到现有对话里，也可以覆盖当前所有对话记录。请选择：',
+    '上传的历史对话可以添加到现有对话里，也可以覆盖全部现有对话。请选择导入方式：',
   historyImportDescription:
-    '支持 DeepSeek 导出的 ZIP 文件；可选「仅添加」（保留现有对话）或「覆盖全部」（清空现有对话后导入）。',
+    '支持 DeepSeek 导出的 ZIP 文件；可选「仅添加（存副本 / 跳过重复）」或「覆盖全部」。',
   historyImportAppendOnly: '仅添加',
   historyImportReplaceAll: '覆盖全部',
+  historyImportModeAppendCopy: '仅添加（存副本）',
+  historyImportModeAppendDedupe: '仅添加（跳过重复）',
+  historyImportModeReplace: '覆盖全部',
+  historyImportedSkippedOne: '已导入 1 个对话，跳过 {skipped} 个重复',
+  historyImportedSkipped: '已导入 {count} 个对话，跳过 {skipped} 个重复',
   historyImportedOne: '已导入 1 个对话',
   historyImported: '已导入 {count} 个对话',
   historyImportFailed:

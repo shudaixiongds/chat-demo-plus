@@ -1,0 +1,32 @@
+.notice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 14px;
+  font-size: 12px;
+  line-height: 1.5;
+  background: rgba(255, 193, 7, 0.14);
+  color: var(--dsw-alias-label-primary);
+  border-bottom: 1px solid rgba(255, 193, 7, 0.3);
+}
+
+.text {
+  flex: 1;
+  min-width: 0;
+}
+
+.link {
+  color: var(--dsw-alias-brand-text, #4d6bfe);
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.close {
+  border: none;
+  background: none;
+  font-size: 18px;
+  line-height: 1;
+  padding: 0 4px;
+  cursor: pointer;
+  color: var(--dsw-alias-label-secondary, #666);
+}

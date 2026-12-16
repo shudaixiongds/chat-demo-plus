@@ -6,6 +6,7 @@ import { IconEditOutline16, IconTrashOutline16 } from '../base/icons.js'
 import { getFileViewType, isImage } from '../../services/attachments.js'
 import { deleteTurn, editMessage, editUserContent, retryUpload, useChatStore } from '../../services/chat/store.js'
 import { isFavorite, useFavorites } from '../../services/chat/extras.js'
+import { usePersona } from '../../services/chat/persona.js'
 import { stopReadAloud } from '../../services/speech/readAloud.js'
 import type { UserMessage as UserMessageType } from '../../services/chat/types.js'
 import { Button } from '../base/Button.js'
@@ -49,6 +50,7 @@ export const UserMessage = memo(function UserMessage({
   const toggleFavorite = useFavorites((state) => state.toggle)
   const favorite = isFavorite(favorites, sessionId, message.id)
   const canSend = !busy && (draft.trim() !== '' || message.files.length > 0)
+  const persona = usePersona()
 
   useLayoutEffect(() => {
     const textarea = textareaRef.current
@@ -71,6 +73,20 @@ export const UserMessage = memo(function UserMessage({
       data-message-id={message.id}
       data-message-role="user"
     >
+      {persona.meName || persona.meAvatar ? (
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4 }}>
+          {persona.meName ? (
+            <span style={{ fontSize: 12, color: '#8a8f9c' }}>{persona.meName}</span>
+          ) : null}
+          {persona.meAvatar ? (
+            <img
+              src={persona.meAvatar}
+              alt=""
+              style={{ width: 24, height: 24, borderRadius: '50%', objectFit: 'cover' }}
+            />
+          ) : null}
+        </div>
+      ) : null}
       {message.files.length > 0 ? (
         <div
           className={clsx(

@@ -20,7 +20,9 @@ import { SiteThumbnails } from '../search/SiteLogo.js'
 import { toggleSearchPanel, useSearchPanel } from '../search/searchPanelState.js'
 import { ReadAloudButton } from './ReadAloudButton.js'
 import { CopyButton } from './CopyButton.js'
-import { UsageCoinIcon, UsageDetails } from './UsageInfo.js'
+import { isLowBalance, useBalance } from '../../services/balance.js'
+import { usePersona } from '../../services/chat/persona.js'
+import { UsageBowlIcon, UsageCoinIcon, UsageDetails } from './UsageInfo.js'
 import { ReplyArea } from './ReplyArea.js'
 import { useReplyView } from './useReplyView.js'
 import {
@@ -59,6 +61,11 @@ export const AssistantMessage = memo(function AssistantMessage({
   const toggleFavorite = useFavorites((state) => state.toggle)
   const favorite = isFavorite(favorites, sessionId, message.id)
   const usage = message.usage
+  const balanceValue = useBalance((state) => state.value)
+  const balanceWarn = useBalance((state) => state.warn)
+  // 只在最后一条回答上用饭碗表示低余额；余额回到提醒值以上自动恢复硬币。
+  const lowBalance = isLast && isLowBalance({ value: balanceValue, warn: balanceWarn })
+  const persona = usePersona()
   const contextTokens = usage
     ? (usage.input_tokens ?? 0) +
       (usage.cache_creation_input_tokens ?? 0) +
@@ -83,6 +90,20 @@ export const AssistantMessage = memo(function AssistantMessage({
   const summaryEntry = `${message.id}-summary`
   return (
     <div className={styles.message} data-message-id={message.id} data-message-role="assistant">
+      {persona.aiName || persona.aiAvatar ? (
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4 }}>
+          {persona.aiAvatar ? (
+            <img
+              src={persona.aiAvatar}
+              alt=""
+              style={{ width: 24, height: 24, borderRadius: '50%', objectFit: 'cover' }}
+            />
+          ) : null}
+          {persona.aiName ? (
+            <span style={{ fontSize: 12, color: '#8a8f9c' }}>{persona.aiName}</span>
+          ) : null}
+        </div>
+      ) : null}
       {refused ? null : (
         <ReplyArea
           message={message}
@@ -240,8 +261,14 @@ export const AssistantMessage = memo(function AssistantMessage({
           <div className={clsx(styles.actions, isLast && styles.alwaysShow)}>
             {usage ? (
               <IconButton
-                icon={<UsageCoinIcon />}
-                tooltip={showUsage ? '收起本轮用量' : '本轮用量'}
+                icon={lowBalance ? <UsageBowlIcon /> : <UsageCoinIcon />}
+                tooltip={
+                  lowBalance
+                    ? '余额偏低（低于提醒值）· 本轮用量'
+                    : showUsage
+                      ? '收起本轮用量'
+                      : '本轮用量'
+                }
                 tooltipPlacement="bottom"
                 onClick={() => setShowUsage((value) => !value)}
               />
