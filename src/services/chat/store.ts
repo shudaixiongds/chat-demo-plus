@@ -22,6 +22,7 @@ import {
   prepareDraftMessage,
 } from './drafts.js'
 import { createLatestReminder } from './latestReminder.js'
+import { retrieveMemories } from './mcp.js'
 import { manualRounds } from './manualSession.js'
 import { readSystemPrompt } from './systemPrompt.js'
 import {
@@ -1088,9 +1089,18 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
               .trim()
           : ''
         const baseSystem = readSystemPrompt()
-        const system = summaryText
-          ? baseSystem + '\n\n【此前对话的摘要（上下文已压缩，供继续对话参考）】\n' + summaryText
-          : baseSystem
+        const memoryText = await retrieveMemories(prepared.question.content ?? '')
+        const systemParts = [baseSystem]
+        if (summaryText) {
+          systemParts.push('【此前对话的摘要（上下文已压缩，供继续对话参考）】\n' + summaryText)
+        }
+        if (memoryText) {
+          systemParts.push(
+            '【记忆库检索结果（Ombre，可能不完整；若与本轮对话冲突，以本轮对话为准）】\n' +
+              memoryText
+          )
+        }
+        const system = systemParts.join('\n\n')
         const events = streamMessage(
           useSettings.getState().apiKey ?? '',
           {

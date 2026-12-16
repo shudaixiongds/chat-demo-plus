@@ -45,6 +45,7 @@ import { useBalance } from '../../services/balance.js'
 import { avatarFromFile, usePersona } from '../../services/chat/persona.js'
 import { OFFICIAL_SYSTEM_PROMPT, useSystemPrompt } from '../../services/chat/systemPrompt.js'
 import { useCompressSettings, type CompressMode } from '../../services/chat/compression.js'
+import { testMcpConnection, useMcpSettings } from '../../services/chat/mcp.js'
 import { saveFile } from '../../services/download.js'
 import { SessionExportDialog } from '../session/SessionExportDialog.js'
 import { regionCodes, getRegionName, provinces } from '../../services/location.js'
@@ -196,6 +197,7 @@ const SettingsContent = ({
               ) : section === 'advanced' ? (
                 <>
                   <CompressionSetting />
+                  <McpSetting />
                   <SystemPromptSetting />
                   <ManualSetting />
                   <AboutSetting />
@@ -1344,6 +1346,133 @@ const CompressionSetting = () => {
           />
         }
       />
+    </>
+  )
+}
+
+/** MCP 记忆（Ombre）：提问前自动检索 breath、回答后自动 hold；连不上静默降级。 */
+const McpSetting = () => {
+  const enabled = useMcpSettings((state) => state.enabled)
+  const url = useMcpSettings((state) => state.url)
+  const token = useMcpSettings((state) => state.token)
+  const autoRetrieve = useMcpSettings((state) => state.autoRetrieve)
+  const autoWrite = useMcpSettings((state) => state.autoWrite)
+  const setEnabled = useMcpSettings((state) => state.setEnabled)
+  const setUrl = useMcpSettings((state) => state.setUrl)
+  const setToken = useMcpSettings((state) => state.setToken)
+  const setAutoRetrieve = useMcpSettings((state) => state.setAutoRetrieve)
+  const setAutoWrite = useMcpSettings((state) => state.setAutoWrite)
+  const [testing, setTesting] = useState(false)
+  const [status, setStatus] = useState('')
+  const inputStyle = {
+    width: '100%',
+    boxSizing: 'border-box' as const,
+    padding: '9px 12px',
+    border: '1px solid var(--dsw-alias-border-l2)',
+    borderRadius: 10,
+    background: 'transparent',
+    color: 'inherit',
+    fontSize: 14,
+    fontFamily: 'inherit',
+  }
+  const test = async () => {
+    setTesting(true)
+    setStatus('')
+    try {
+      const result = await testMcpConnection()
+      setStatus(
+        `连接成功：${result.server}${result.tools.length ? '；工具：' + result.tools.join('、') : ''}`
+      )
+    } catch (error) {
+      setStatus('连接失败：' + (error instanceof Error ? error.message : '未知错误'))
+    } finally {
+      setTesting(false)
+    }
+  }
+  return (
+    <>
+      <SettingCell
+        label="MCP 记忆（Ombre）"
+        description="接入外部 MCP 记忆库：提问前自动检索、回答后自动写入；连不上会静默跳过，不影响聊天。Ombre 需以 streamable-http 方式运行，地址一般以 /mcp 结尾。"
+        status={null}
+        action={
+          <Select
+            ariaLabel="启用 MCP 记忆"
+            value={enabled ? 'on' : 'off'}
+            options={[
+              { value: 'on', label: '开' },
+              { value: 'off', label: '关' },
+            ]}
+            onChange={(value) => setEnabled(value === 'on')}
+          />
+        }
+      />
+      {enabled ? (
+        <>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8, padding: '2px 0 10px' }}>
+            <input
+              value={url}
+              onChange={(event) => setUrl(event.target.value)}
+              placeholder="MCP 地址，例如 https://xxx.trycloudflare.com/mcp"
+              aria-label="MCP 地址"
+              style={inputStyle}
+            />
+            <input
+              type="password"
+              value={token}
+              onChange={(event) => setToken(event.target.value)}
+              placeholder="访问令牌（可选；会作为 Authorization: Bearer 发送）"
+              aria-label="MCP 访问令牌"
+              style={inputStyle}
+            />
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+              <Button
+                variant="outlined"
+                size="m"
+                disabled={testing || !url.trim()}
+                onClick={() => void test()}
+              >
+                {testing ? '测试中…' : '测试连接'}
+              </Button>
+              <span style={{ fontSize: 12, color: '#888', lineHeight: 1.5 }}>
+                {status || '填好地址后点测试连接，会列出发现的工具（如 breath / hold / pulse）'}
+              </span>
+            </div>
+          </div>
+          <SettingCell
+            label="提问时自动检索"
+            description="发送前用本轮问题调用 breath，把检索到的记忆附在系统提示词后面"
+            status={null}
+            action={
+              <Select
+                ariaLabel="提问时自动检索记忆"
+                value={autoRetrieve ? 'on' : 'off'}
+                options={[
+                  { value: 'on', label: '开' },
+                  { value: 'off', label: '关' },
+                ]}
+                onChange={(value) => setAutoRetrieve(value === 'on')}
+              />
+            }
+          />
+          <SettingCell
+            label="回答后自动写入"
+            description="每轮回答完成后调用 hold 写入 Ombre（会消耗 Ombre 自己的打标模型）"
+            status={null}
+            action={
+              <Select
+                ariaLabel="回答后自动写入记忆"
+                value={autoWrite ? 'on' : 'off'}
+                options={[
+                  { value: 'on', label: '开' },
+                  { value: 'off', label: '关' },
+                ]}
+                onChange={(value) => setAutoWrite(value === 'on')}
+              />
+            }
+          />
+        </>
+      ) : null}
     </>
   )
 }

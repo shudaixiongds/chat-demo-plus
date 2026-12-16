@@ -18,6 +18,7 @@ import {
 } from '../../services/chat/compression.js'
 import { useDrafts } from '../../services/chat/drafts.js'
 import { useSettings } from '../../services/settings.js'
+import { retrieveMemories, useMcpSettings } from '../../services/chat/mcp.js'
 import { createLatestReminder } from '../../services/chat/latestReminder.js'
 import { toRequestMessages } from '../../services/chat/reply.js'
 import { OFFICIAL_SYSTEM_PROMPT, readSystemPrompt } from '../../services/chat/systemPrompt.js'
@@ -873,6 +874,30 @@ const PreviewOverlay = () => {
   const reminder = createLatestReminder({ locale, location })
   const draftText = draft?.text ?? ''
   const attachmentCount = draft?.attachments.length ?? 0
+  const mcpEnabled = useMcpSettings((state) => state.enabled)
+  const mcpUrl = useMcpSettings((state) => state.url)
+  const mcpAutoRetrieve = useMcpSettings((state) => state.autoRetrieve)
+  const [memoryText, setMemoryText] = useState('')
+  const [memoryLoading, setMemoryLoading] = useState(false)
+  useEffect(() => {
+    let cancelled = false
+    if (!mcpEnabled || !mcpUrl.trim() || !mcpAutoRetrieve) {
+      setMemoryText('')
+      setMemoryLoading(false)
+      return
+    }
+    setMemoryLoading(true)
+    setMemoryText('')
+    void retrieveMemories(draftText).then((text) => {
+      if (!cancelled) {
+        setMemoryText(text)
+        setMemoryLoading(false)
+      }
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [mcpEnabled, mcpUrl, mcpAutoRetrieve, draftText])
   const path = useMemo(
     () => (activeSession ? getVisibleMessages(activeSession) : []),
     [activeSession]
@@ -886,9 +911,17 @@ const PreviewOverlay = () => {
         .join('\n')
     }
   }
-  const fullSystem = summaryText
-    ? systemPrompt + '\n\n【此前对话的摘要（上下文已压缩，供继续对话参考）】\n' + summaryText
-    : systemPrompt
+  const systemParts = [systemPrompt]
+  if (summaryText) {
+    systemParts.push('【此前对话的摘要（上下文已压缩，供继续对话参考）】\n' + summaryText)
+  }
+  if (memoryText) {
+    systemParts.push(
+      '【记忆库检索结果（Ombre，可能不完整；若与本轮对话冲突，以本轮对话为准）】\n' +
+        memoryText
+    )
+  }
+  const fullSystem = systemParts.join('\n\n')
   const preview = useMemo(() => {
     if (!activeSession) {
       return []
@@ -934,7 +967,8 @@ const PreviewOverlay = () => {
                 <div>
                   <b>
                     系统提示词（{systemPrompt === OFFICIAL_SYSTEM_PROMPT ? '官方原句' : '已自定义'}
-                    {summaryText ? ' + 前情提要' : ''}）
+                    {summaryText ? ' + 前情提要' : ''}
+                    {memoryLoading ? ' + 正在检索记忆…' : memoryText ? ' + 记忆检索' : ''}）
                   </b>
                   <div
                     style={{

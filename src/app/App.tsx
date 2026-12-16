@@ -34,6 +34,7 @@ import { maybeAutoBackup } from '../services/chat/autoBackup.js'
 import { useBalance } from '../services/balance.js'
 import { BalanceNotice } from '../components/session/BalanceNotice.js'
 import { maybeAutoCompress } from '../services/chat/autoCompress.js'
+import { rememberRound } from '../services/chat/mcp.js'
 import { ContextNotice } from '../components/session/ContextNotice.js'
 import { ExtrasOverlays } from '../components/session/ExtrasOverlays.js'
 import { CollapsedSider } from '../components/sider/CollapsedSider.js'
@@ -131,6 +132,41 @@ export const App = () => {
             })
           }
         })
+      }
+    })
+  }, [ready])
+
+  // MCP 自动写入记忆：回答完成后把本轮问答 hold 进 Ombre（关掉/连不上时静默，不影响聊天）
+  useEffect(() => {
+    if (!ready) {
+      return
+    }
+    return useChatStore.subscribe((state, previous) => {
+      if (state.importingHistory) {
+        return
+      }
+      const finished = Object.keys(previous.streaming).filter((id) => !state.streaming[id])
+      for (const id of finished) {
+        const session = state.sessionCache[id]
+        if (!session) {
+          continue
+        }
+        const path = getVisibleMessages(session)
+        const assistant = path.at(-1)
+        if (
+          !assistant ||
+          assistant.role !== 'assistant' ||
+          assistant.summary ||
+          assistant.status !== 'done' ||
+          assistant.stopReason === 'refusal'
+        ) {
+          continue
+        }
+        const user = path.at(-2)
+        if (!user || user.role !== 'user') {
+          continue
+        }
+        void rememberRound(user.content ?? '', messageTextOf(assistant))
       }
     })
   }, [ready])
