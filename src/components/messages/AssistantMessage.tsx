@@ -258,21 +258,21 @@ export const AssistantMessage = memo(function AssistantMessage({
       {streaming ? null : (
         <div className={styles.bottom}>
           <BranchSwitcher versions={versions} disabled={busy} onSelect={onSelectVersion} />
+          {usage ? (
+            <IconButton
+              icon={lowBalance ? <UsageBowlIcon /> : <UsageCoinIcon />}
+              tooltip={
+                lowBalance
+                  ? '余额偏低（低于提醒值）· 本轮用量'
+                  : showUsage
+                    ? '收起本轮用量'
+                    : '本轮用量'
+              }
+              tooltipPlacement="bottom"
+              onClick={() => setShowUsage((value) => !value)}
+            />
+          ) : null}
           <div className={clsx(styles.actions, isLast && styles.alwaysShow)}>
-            {usage ? (
-              <IconButton
-                icon={lowBalance ? <UsageBowlIcon /> : <UsageCoinIcon />}
-                tooltip={
-                  lowBalance
-                    ? '余额偏低（低于提醒值）· 本轮用量'
-                    : showUsage
-                      ? '收起本轮用量'
-                      : '本轮用量'
-                }
-                tooltipPlacement="bottom"
-                onClick={() => setShowUsage((value) => !value)}
-              />
-            ) : null}
             {copyText ? <CopyButton text={copyText} /> : null}
             {responseText && !refused ? (
               <ReadAloudButton messageId={message.id} text={responseText} />

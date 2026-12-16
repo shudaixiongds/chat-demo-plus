@@ -53,7 +53,7 @@ export const UsageCoinIcon = ({ size = 16 }: { size?: number }) => (
   </svg>
 )
 
-/** 低余额时替代硬币的饭碗图标（吃白饭梗）。 */
+/** 低余额时替代硬币的饭碗图标（按熊的手绘简化：鼓起来的饭、碗沿、碗身和一个小碗脚）。 */
 export const UsageBowlIcon = ({ size = 16 }: { size?: number }) => (
   <svg
     width={size}
@@ -61,14 +61,16 @@ export const UsageBowlIcon = ({ size = 16 }: { size?: number }) => (
     viewBox="0 0 24 24"
     fill="none"
     stroke="currentColor"
-    strokeWidth="1.6"
+    strokeWidth="1.5"
     strokeLinecap="round"
     strokeLinejoin="round"
     aria-hidden="true"
   >
-    <path d="M6.5 11c.4-3 2.6-5 5.5-5s5.1 2 5.5 5" />
-    <path d="M4 11h16c0 4.4-3.6 7.5-8 7.5S4 15.4 4 11Z" />
-    <path d="M9 18.5h6" />
+    <path d="M6.6 10.4c-.2-1.5.8-2.7 2.1-2.9.3-1.1 1.2-1.9 2.3-1.9.6-.7 1.8-.7 2.4 0 1.1 0 2 .8 2.3 1.9 1.3.2 2.3 1.4 2.1 2.9" />
+    <path d="M4.2 10.6c3.6 1.6 12 1.6 15.6 0" />
+    <path d="M5.3 11.3c.4 3.7 3.2 6.6 6.7 6.6s6.3-2.9 6.7-6.6" />
+    <path d="M10.3 18.1c0 1.2.8 1.9 1.7 1.9s1.7-.7 1.7-1.9" />
+    <path d="M10.8 7.6h.01M12.9 8.2h.01" />
   </svg>
 )
 
