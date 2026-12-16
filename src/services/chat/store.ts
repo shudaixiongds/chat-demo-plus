@@ -38,12 +38,12 @@ import {
   type Message,
   type Session,
   type SessionSummary,
+  type TrashEntry,
   type UserMessage,
 } from './types.js'
 
 /** deepseek-flash 同时支持深度思考与图片输入 */
 const MODEL: ChatModel = 'deepseek-flash'
-/** 所有生成请求统一携带的助手身份说明 */
 
 /** 保留最近打开的详情；当前会话、生成中及尚未成功保存的会话不淘汰。 */
 const SESSION_CACHE_LIMIT = 5
@@ -122,13 +122,6 @@ const deletingSessions = new Set<string>()
 const deletionTasks = new Set<Promise<boolean>>()
 const streamFlushes = new Map<string, () => void>()
 let accessSequence = 0
-/** 最近一次删除单轮前的链接快照，用于「撤销」。 */
-type TurnSnapshot = {
-  messageCount: number
-  rootMessageId: string | null | undefined
-  links: { id: string; parentId?: string | null; selectedChildId?: string }[]
-}
-const turnSnapshots = new Map<string, TurnSnapshot>()
 let historyEpoch = 0
 let initTask: Promise<void> | undefined
 const sessionLoads = new Map<string, { promise: Promise<void> }>()
@@ -1279,17 +1272,15 @@ export const deleteTurn = (sessionId: string, userId: string): boolean => {
   if (user.role !== 'user') {
     return false
   }
-  const snapshot: TurnSnapshot = {
-    messageCount: session.messages.length,
-    rootMessageId: session.rootMessageId,
-    links: session.messages.map((m) => ({
-      id: m.id,
-      parentId: m.parentId,
-      selectedChildId: m.selectedChildId,
-    })),
-  }
   const parentId = user.parentId ?? null
   const next = path[index + 2]
+  const trashEntry: TrashEntry = {
+    id: createId(),
+    userId: user.id,
+    assistantId: path[index + 1]?.role === 'assistant' ? path[index + 1].id : undefined,
+    anchorId: parentId,
+    deletedAt: Date.now(),
+  }
   if (!next) {
     updateSession(sessionId, (s) => {
       const messages =
@@ -1300,11 +1291,11 @@ export const deleteTurn = (sessionId: string, userId: string): boolean => {
         ...s,
         messages,
         rootMessageId: parentId === null ? null : s.rootMessageId,
+        trash: [...(s.trash ?? []), trashEntry],
         updatedAt: Date.now(),
       }
     })
     persist(sessionId)
-    turnSnapshots.set(sessionId, snapshot)
     return true
   }
   updateSession(sessionId, (s) => {
@@ -1325,46 +1316,114 @@ export const deleteTurn = (sessionId: string, userId: string): boolean => {
       ...s,
       messages: mapped,
       rootMessageId: parentId === null ? next.id : s.rootMessageId,
+      trash: [...(s.trash ?? []), trashEntry],
       updatedAt: Date.now(),
     }
   })
   persist(sessionId)
-  turnSnapshots.set(sessionId, snapshot)
   return true
 }
 
 /**
- * 撤销最近一次「删除单轮」：把原来的 parentId / selectedChildId / rootMessageId 恢复回去。
- * 只在消息数量没变（期间没新增/删除消息）时可用；撤销后快照清空。
+ * 把回收站里的某一轮恢复到指定位置：
+ * anchorId = null 表示插到会话最前面；否则插到该消息后面，原来在它后面的内容整体往后排。
  */
-export const undoDeleteTurn = (sessionId: string): boolean => {
+export const restoreTrashEntry = (
+  sessionId: string,
+  entryId: string,
+  anchorId: string | null
+): boolean => {
   if (get().importingHistory || deletingSessions.has(sessionId)) {
     return false
   }
-  const snapshot = turnSnapshots.get(sessionId)
   const original = getSession(sessionId)
-  if (!snapshot || !original || getStreamController(sessionId)) {
+  if (!original || getStreamController(sessionId)) {
     return false
   }
-  if (original.messages.length !== snapshot.messageCount) {
+  const session = normalizeSession(original)
+  const entry = (session.trash ?? []).find((item) => item.id === entryId)
+  if (!entry) {
     return false
   }
-  const links = new Map(snapshot.links.map((link) => [link.id, link]))
-  const messages = original.messages.map((message) => {
-    const link = links.get(message.id)
-    if (!link) {
-      return message
+  const byId = new Map(session.messages.map((m) => [m.id, m]))
+  const user = byId.get(entry.userId)
+  if (!user || user.role !== 'user') {
+    return false
+  }
+  let assistant: Message | undefined
+  if (entry.assistantId) {
+    const found = byId.get(entry.assistantId)
+    if (!found || found.role !== 'assistant') {
+      return false
     }
-    return { ...message, parentId: link.parentId, selectedChildId: link.selectedChildId }
+    assistant = found
+  }
+  if (anchorId === entry.userId || anchorId === entry.assistantId) {
+    return false
+  }
+  let anchor: Message | undefined
+  if (anchorId !== null) {
+    anchor = byId.get(anchorId)
+    if (!anchor) {
+      return false
+    }
+  }
+  // 现在接在锚点后面的那条消息（或会话开头）；恢复后它要排到恢复的这一轮后面
+  const continuationId = anchorId === null ? session.rootMessageId ?? undefined : anchor?.selectedChildId
+  const lastId = assistant ? assistant.id : user.id
+  const messages = session.messages.map((message) => {
+    if (message.id === user.id) {
+      return {
+        ...message,
+        parentId: anchorId,
+        selectedChildId: assistant ? assistant.id : continuationId,
+      }
+    }
+    if (assistant && message.id === assistant.id) {
+      return { ...message, parentId: user.id, selectedChildId: continuationId }
+    }
+    if (anchorId !== null && message.id === anchorId) {
+      return { ...message, selectedChildId: user.id }
+    }
+    if (
+      continuationId &&
+      continuationId !== user.id &&
+      continuationId !== lastId &&
+      message.id === continuationId
+    ) {
+      return { ...message, parentId: lastId }
+    }
+    return message
   })
-  updateSession(sessionId, (session) => ({
-    ...session,
+  updateSession(sessionId, (s) => ({
+    ...s,
     messages,
-    rootMessageId: snapshot.rootMessageId,
+    rootMessageId: anchorId === null ? user.id : s.rootMessageId,
+    trash: (s.trash ?? []).filter((item) => item.id !== entryId),
     updatedAt: Date.now(),
   }))
   persist(sessionId)
-  turnSnapshots.delete(sessionId)
+  return true
+}
+
+/** 从回收站移走一条（不可再恢复）；内容仍保留在消息树旁支里。 */
+export const removeTrashEntry = (sessionId: string, entryId: string): boolean => {
+  if (get().importingHistory || deletingSessions.has(sessionId)) {
+    return false
+  }
+  const session = getSession(sessionId)
+  if (!session || getStreamController(sessionId)) {
+    return false
+  }
+  if (!(session.trash ?? []).some((item) => item.id === entryId)) {
+    return false
+  }
+  updateSession(sessionId, (s) => ({
+    ...s,
+    trash: (s.trash ?? []).filter((item) => item.id !== entryId),
+    updatedAt: Date.now(),
+  }))
+  persist(sessionId)
   return true
 }
 

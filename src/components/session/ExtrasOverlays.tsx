@@ -2,7 +2,12 @@ import { useMemo, useState } from 'react'
 import clsx from 'clsx'
 import { getVisibleMessages } from '../../services/chat/branches.js'
 import * as db from '../../services/chat/db.js'
-import { selectSession, useChatStore } from '../../services/chat/store.js'
+import {
+  removeTrashEntry,
+  restoreTrashEntry,
+  selectSession,
+  useChatStore,
+} from '../../services/chat/store.js'
 import {
   messageTextOf,
   useExtras,
@@ -62,6 +67,9 @@ export const ExtrasOverlays = () => {
   }
   if (panel === 'tree') {
     return <TreeOverlay />
+  }
+  if (panel === 'trash') {
+    return <TrashOverlay />
   }
   return <FavoritesOverlay />
 }
@@ -258,6 +266,24 @@ const TreeOverlay = () => {
             ))
           )}
         </div>
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: 8,
+            padding: '8px 14px',
+            borderTop: '1px solid #eee',
+          }}
+        >
+          <button
+            type="button"
+            className={styles.tool}
+            onClick={() => useExtras.getState().openPanel('trash')}
+          >
+            回收站（{activeSession?.trash?.length ?? 0}）
+          </button>
+          <span className={styles.muted}>删除的轮次收在这里，点进去可以选位置恢复</span>
+        </div>
       </div>
     </div>
   )
@@ -322,6 +348,209 @@ const TreeNode = ({
             />
           ))
         : null}
+    </div>
+  )
+}
+
+/** 回收站（当前会话）：删除的轮次内容保留在旁支里，可任选位置恢复，或从回收站移走。 */
+const TrashOverlay = () => {
+  const activeSession = useActiveSession()
+  const [restoringId, setRestoringId] = useState<string | null>(null)
+  const [anchorChoice, setAnchorChoice] = useState<string | null | undefined>(undefined)
+  const path = useMemo(
+    () => (activeSession ? getVisibleMessages(activeSession) : []),
+    [activeSession]
+  )
+  const entries = useMemo(
+    () => [...(activeSession?.trash ?? [])].reverse(),
+    [activeSession]
+  )
+  const entry = restoringId ? entries.find((item) => item.id === restoringId) : undefined
+  const entryUser =
+    entry && activeSession
+      ? activeSession.messages.find((message) => message.id === entry.userId)
+      : undefined
+  const anchorMissing =
+    entry &&
+    entry.anchorId !== null &&
+    !path.some((message) => message.id === entry.anchorId)
+  const originalAnchor =
+    anchorMissing && entry && activeSession
+      ? activeSession.messages.find((message) => message.id === entry.anchorId)
+      : undefined
+  const startRestore = (restoring: string) => {
+    const target = entries.find((item) => item.id === restoring)
+    if (!target) {
+      return
+    }
+    setRestoringId(restoring)
+    if (target.anchorId === null) {
+      setAnchorChoice(null)
+    } else {
+      setAnchorChoice(
+        path.some((message) => message.id === target.anchorId) ? target.anchorId : undefined
+      )
+    }
+  }
+  const closeRestore = () => {
+    setRestoringId(null)
+    setAnchorChoice(undefined)
+  }
+  const confirmRestore = () => {
+    if (!entry || anchorChoice === undefined || !activeSession) {
+      return
+    }
+    if (restoreTrashEntry(activeSession.id, entry.id, anchorChoice)) {
+      closeRestore()
+    }
+  }
+  const pickLabel = (message: Message) =>
+    (message.role === 'user' ? '我：' : 'AI：') +
+    (messageTextOf(message).replace(/\s+/g, ' ').trim().slice(0, 80) || '（图片/空）')
+  const targetButton = (value: string | null, label: string, isOriginal: boolean) => (
+    <button
+      key={value ?? 'start'}
+      type="button"
+      className={styles.result}
+      style={anchorChoice === value ? { background: '#eef2ff' } : undefined}
+      onClick={() => setAnchorChoice(value)}
+    >
+      {isOriginal ? '📍 ' : ''}
+      {label}
+    </button>
+  )
+  return (
+    <div className={styles.overlay} onClick={closePanel}>
+      <div className={styles.dialog} onClick={(event) => event.stopPropagation()}>
+        <div className={styles.dialogHead}>
+          <div className={styles.dialogTitle}>
+            {entry ? '恢复到哪？' : `回收站（${entries.length}）`}
+          </div>
+          <button type="button" className={styles.close} onClick={closePanel}>
+            ✕
+          </button>
+        </div>
+        <div className={styles.dialogBody}>
+          {!activeSession ? (
+            <div className={styles.muted}>先打开一个会话。</div>
+          ) : entry ? (
+            <>
+              <div className={styles.muted} style={{ marginBottom: 8 }}>
+                把「
+                {entryUser
+                  ? messageTextOf(entryUser).replace(/\s+/g, ' ').slice(0, 50) || '（图片/空）'
+                  : '（图片/空）'}
+                」这一轮插到哪条后面？原来在它后面的内容会往后排。
+              </div>
+              {anchorMissing ? (
+                <div className={styles.muted} style={{ marginBottom: 8 }}>
+                  原位在
+                  {originalAnchor
+                    ? '「' +
+                      (messageTextOf(originalAnchor).replace(/\s+/g, ' ').slice(0, 40) ||
+                        '（图片/空）') +
+                      '」'
+                    : '原来那条消息'}
+                  后面，但那条不在当前分支；可以先从分支树切到那条分支再回来，或直接在下面选个位置。
+                </div>
+              ) : null}
+              <div style={{ display: 'flex', flexDirection: 'column' }}>
+                {targetButton(null, '开头（最前面）', entry.anchorId === null)}
+                {path.map((message, index) =>
+                  targetButton(
+                    message.id,
+                    `${index + 1}. ${pickLabel(message)}`,
+                    entry.anchorId === message.id
+                  )
+                )}
+              </div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 10 }}>
+                <button type="button" className={styles.tool} onClick={closeRestore}>
+                  返回
+                </button>
+                <button
+                  type="button"
+                  className={styles.searchBtn}
+                  disabled={anchorChoice === undefined}
+                  onClick={confirmRestore}
+                >
+                  恢复到这里
+                </button>
+                {anchorChoice === undefined ? (
+                  <span className={styles.muted}>先选一个位置</span>
+                ) : null}
+              </div>
+            </>
+          ) : entries.length === 0 ? (
+            <div className={styles.muted}>回收站是空的。删除一轮后会出现在这里。</div>
+          ) : (
+            <>
+              <div className={styles.muted} style={{ marginBottom: 8 }}>
+                删除的轮次内容还在旁支里，没真删。点「恢复」可以选位置插回去；点「永久删除」只是从回收站移走、之后不能再恢复。
+              </div>
+              {entries.map((item) => {
+                const userMessage = activeSession.messages.find(
+                  (message) => message.id === item.userId
+                )
+                const aiMessage = item.assistantId
+                  ? activeSession.messages.find((message) => message.id === item.assistantId)
+                  : undefined
+                return (
+                  <div
+                    key={item.id}
+                    style={{
+                      borderTop: '1px solid #eee',
+                      padding: '8px 0',
+                      fontSize: 12,
+                      lineHeight: 1.6,
+                    }}
+                  >
+                    <div className={styles.muted}>删除于 {formatTime(item.deletedAt)}</div>
+                    <div>
+                      <b>我：</b>
+                      {userMessage
+                        ? messageTextOf(userMessage).replace(/\s+/g, ' ').slice(0, 80) ||
+                          '（图片/空）'
+                        : '（内容已不在）'}
+                    </div>
+                    <div>
+                      <b>AI：</b>
+                      {aiMessage
+                        ? messageTextOf(aiMessage).replace(/\s+/g, ' ').slice(0, 80) ||
+                          '（无文字内容）'
+                        : '（无回答）'}
+                    </div>
+                    <div style={{ display: 'flex', gap: 8, marginTop: 6 }}>
+                      <button
+                        type="button"
+                        className={styles.tool}
+                        onClick={() => startRestore(item.id)}
+                      >
+                        恢复
+                      </button>
+                      <button
+                        type="button"
+                        className={styles.tool}
+                        onClick={() => {
+                          if (
+                            window.confirm(
+                              '从回收站移走这一条？之后不能再从回收站恢复（内容仍保留在旁支里）。'
+                            )
+                          ) {
+                            removeTrashEntry(activeSession.id, item.id)
+                          }
+                        }}
+                      >
+                        永久删除
+                      </button>
+                    </div>
+                  </div>
+                )
+              })}
+            </>
+          )}
+        </div>
+      </div>
     </div>
   )
 }

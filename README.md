@@ -13,7 +13,7 @@
 ## 在原版基础上增加了什么
 
 - **分支**：编辑提问会生成新版本（原回答保留）、重新生成、版本切换，以及**分支树面板**（高亮当前分支，点任意节点切换）
-- **删除单轮**：把某轮「提问 + 回答」从当前分支移除，后面的轮次自动接上；被删内容保留为旁支，删除后几秒内还可点提示条上的「撤销」恢复
+- **删除单轮 / 回收站**：把某轮「提问 + 回答」从当前分支移除，后面的轮次自动接上；被删内容保留为旁支并进回收站（分支树面板里），可任选位置恢复（原位有标记）或移出回收站（不再可恢复）
 - **编辑回答**：直接改 AI 回答的**正文**和**思考**（不重新请求模型）
 - **提问两种编辑**：「发送」= 改完重新生成分支；「确定」= 只改提问内容，不重新生成
 - **搜索**：本对话搜索（顶栏图标）与全局搜索（侧栏，跨所有会话、所有分支），结果带时间并按时间倒序
@@ -78,14 +78,14 @@ NODE_ENV=production pnpm exec rspack build -c rspack.config.ts
 - **联网**：只有 `https://api.deepseek.com`（聊天、文件上传、余额、DeepSeek 在线语音）；另有一个「去充值」外链 `https://platform.deepseek.com/top_up`，只在你点击时用浏览器打开。没有统计、广告或第三方服务器。
 - **数据**：对话与设置都存在手机本地（WebView 的 IndexedDB / localStorage），不会上传到除 DeepSeek API 以外的地方。
 
-当前发布版 **v3.5**（`release/ChatDemoPlus-v3.5.apk`，1,951,727 字节）：
+当前发布版 **v3.6**（`release/ChatDemoPlus-v3.6.apk`，1,951,727 字节）：
 
-- SHA-256：`ACB9EEF5EA07A83EE9B5484300F9FB3B6EC116BAA0DB1DEF0A5527C5735252E1`
+- SHA-256：`97AA17CD83D7D533D35C4DD12C9572E7CAEBDAD5DDB0ACAFDF28948255252DE5`
 - 签名证书 SHA-256：`d27b8b4e3f941253e4d77a233ffbea2e5a4a1d6ca997233ed9b3524b75036a5c`（自签，CN=chatdemo, O=local）
 - 正式版已关闭 WebView 调试（不调用 `WebView.setWebContentsDebuggingEnabled`）
 - 壳源码曾请 DeepSeek 官方 App 的 AI 阅读过，结论是行为克制、未发现后门；仅作参考，不是官方认证
 
-核对方法：下载后比对 SHA-256（Windows：`certutil -hashfile ChatDemoPlus-v3.5.apk SHA256`），或用 `apksigner verify --print-certs` 查看签名证书；也可以根据本仓库的源码和 `android/build.ps1` 自行构建（本项目没有 build.gradle，minSdk/target 写在 `android/AndroidManifest.xml`：minSdk 24、target 29，权限只有 INTERNET）。
+核对方法：下载后比对 SHA-256（Windows：`certutil -hashfile ChatDemoPlus-v3.6.apk SHA256`），或用 `apksigner verify --print-certs` 查看签名证书；也可以根据本仓库的源码和 `android/build.ps1` 自行构建（本项目没有 build.gradle，minSdk/target 写在 `android/AndroidManifest.xml`：minSdk 24、target 29，权限只有 INTERNET）。
 
 ### 发布签名与升级
 

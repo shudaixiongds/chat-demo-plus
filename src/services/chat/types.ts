@@ -107,6 +107,16 @@ export type AssistantMessage = MessageBranch & {
 
 export type Message = UserMessage | AssistantMessage
 
+/** 回收站条目：只引用会话里仍保留的消息（删除不真删内容），记录删除时前面的消息以便恢复。 */
+export type TrashEntry = {
+  id: string
+  userId: string
+  assistantId?: string
+  /** 删除时前面的消息；null 表示会话开头 */
+  anchorId: string | null
+  deletedAt: number
+}
+
 export type Session = {
   id: string
   title: string
@@ -116,6 +126,8 @@ export type Session = {
   messages: Message[]
   /** undefined 表示线性消息列表；null 表示空会话。 */
   rootMessageId?: string | null
+  /** 回收站（按删除顺序）；内容本身仍保留在 messages 的旁支里。 */
+  trash?: TrashEntry[]
 }
 
 /** 会话列表元数据；消息只在打开会话时加载。 */
