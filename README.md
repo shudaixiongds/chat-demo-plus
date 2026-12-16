@@ -28,6 +28,7 @@
 - **防手滑**「删除全部对话」收进默认折叠的「危险操作」区，需要展开并再次确认
 - **草稿自动保存**：输入框中未发送的文字会被保存，页面重载后可恢复
 - **关于**：设置里显示当前版本号
+- **使用说明对话**：设置 → 通用 → 「载入说明对话」，一键生成一条「功能 → 痛点」的说明会话（不覆盖现有对话），方便截图或分享
 
 ## 目录结构
 
@@ -74,14 +75,14 @@ NODE_ENV=production pnpm exec rspack build -c rspack.config.ts
 - **联网**：只有 `https://api.deepseek.com`（聊天、文件上传、余额、DeepSeek 在线语音）；另有一个「去充值」外链 `https://platform.deepseek.com/top_up`，只在你点击时用浏览器打开。没有统计、广告或第三方服务器。
 - **数据**：对话与设置都存在手机本地（WebView 的 IndexedDB / localStorage），不会上传到除 DeepSeek API 以外的地方。
 
-当前发布版 **v2.6**（`release/ChatDemoPlus-v2.6.apk`，1,943,535 字节）：
+当前发布版 **v2.7**（`release/ChatDemoPlus-v2.7.apk`，1,943,535 字节）：
 
-- SHA-256：`050AF6A6AA0B4E141FA6AB11DD608F6684FCD4547B241E1A6BA0256A76811476`
+- SHA-256：`43A811EE3B86AFED76E0BF060F47711E874FC3BA9C65127D178CC5937D3CE963`
 - 签名证书 SHA-256：`d27b8b4e3f941253e4d77a233ffbea2e5a4a1d6ca997233ed9b3524b75036a5c`（自签，CN=chatdemo, O=local）
 - 正式版已关闭 WebView 调试（不调用 `WebView.setWebContentsDebuggingEnabled`）
 - 壳源码曾请 DeepSeek 官方 App 的 AI 阅读过，结论是行为克制、未发现后门；仅作参考，不是官方认证
 
-核对方法：下载后比对 SHA-256（Windows：`certutil -hashfile ChatDemoPlus-v2.6.apk SHA256`），或用 `apksigner verify --print-certs` 查看签名证书；也可以根据本仓库的源码和 `android/build.ps1` 自行构建（本项目没有 build.gradle，minSdk/target 写在 `android/AndroidManifest.xml`：minSdk 24、target 29，权限只有 INTERNET）。
+核对方法：下载后比对 SHA-256（Windows：`certutil -hashfile ChatDemoPlus-v2.7.apk SHA256`），或用 `apksigner verify --print-certs` 查看签名证书；也可以根据本仓库的源码和 `android/build.ps1` 自行构建（本项目没有 build.gradle，minSdk/target 写在 `android/AndroidManifest.xml`：minSdk 24、target 29，权限只有 INTERNET）。
 
 ## 许可
 

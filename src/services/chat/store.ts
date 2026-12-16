@@ -22,6 +22,7 @@ import {
   prepareDraftMessage,
 } from './drafts.js'
 import { createLatestReminder } from './latestReminder.js'
+import { manualRounds } from './manualSession.js'
 import {
   applyEvent,
   canContinueReply,
@@ -1348,6 +1349,68 @@ export const duplicateRoundsAsSession = (sessionId: string, userIds: string[]): 
     updatedAt: now,
     messages: flat,
     rootMessageId: flat[0].id,
+  }
+  touchSession(id)
+  set((state) => ({
+    sessions: sortSessions([toSessionSummary(session), ...state.sessions]),
+    sessionCache: { ...state.sessionCache, [id]: session },
+    activeId: id,
+  }))
+  persist(id)
+  return id
+}
+
+/** 生成并打开内置的「使用说明对话」（不覆盖任何现有会话），返回新会话 id。 */
+export const openManualSession = (): string | null => {
+  if (get().importingHistory) {
+    return null
+  }
+  const base = Date.now() - manualRounds.length * 60000
+  const messages: Message[] = []
+  manualRounds.forEach((round, index) => {
+    const answeredAt = base + index * 60000
+    messages.push({
+      id: createId(),
+      role: 'user',
+      content: round.question,
+      files: [],
+      createdAt: answeredAt,
+      parentId: null,
+      selectedChildId: undefined,
+    })
+    messages.push({
+      id: createId(),
+      role: 'assistant',
+      createdAt: answeredAt + 1000,
+      model: 'deepseek-flash',
+      thinking: false,
+      search: false,
+      prefix: false,
+      status: 'done',
+      blocks: [{ type: 'text', text: round.answer }],
+      usage: {
+        input_tokens: 36 + index * 4,
+        cache_creation_input_tokens: 0,
+        cache_read_input_tokens: 0,
+        output_tokens: Math.max(30, Math.round(round.answer.length / 1.6)),
+      },
+      parentId: null,
+      selectedChildId: undefined,
+    })
+  })
+  for (let i = 0; i < messages.length; i += 1) {
+    messages[i].parentId = i === 0 ? null : messages[i - 1].id
+    messages[i].selectedChildId = i + 1 < messages.length ? messages[i + 1].id : undefined
+  }
+  const id = createId()
+  const now = Date.now()
+  const session: Session = {
+    id,
+    title: '📖 Chat Demo Plus 使用说明',
+    createdAt: base,
+    updatedAt: now,
+    messages,
+    rootMessageId: messages[0].id,
   }
   touchSession(id)
   set((state) => ({

@@ -14,6 +14,8 @@ Chat Demo Plus 是 [DeepSeek 官方开源 chat-demo](https://github.com/deepseek
 2. 回首页输入问题即可聊天。费用由 DeepSeek 按 token 计，App 内不收钱；
 3. 不放心的话先按 [README 的「安全与验证」](README.md#安全与验证) 核对 APK。
 
+> 想看现成的说明？设置 → 通用 → **使用说明对话** → 「载入说明对话」：会生成一条「功能 → 痛点」的会话（不覆盖现有对话），可以直接看或截图。
+
 ## 每个功能解决什么痛点
 
 | 痛点 | 我们怎么改 |

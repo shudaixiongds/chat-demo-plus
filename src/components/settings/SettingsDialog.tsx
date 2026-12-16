@@ -30,7 +30,7 @@ import {
   setBackupKeep,
 } from '../../services/chat/autoBackup.js'
 import { useIsMobile } from '../../app/viewport.js'
-import { useChatStore } from '../../services/chat/store.js'
+import { openManualSession, useChatStore } from '../../services/chat/store.js'
 import {
   DIM_MAX,
   useAutoRead,
@@ -136,6 +136,7 @@ const SettingsContent = ({
               <SystemTtsSetting />
               <BalanceSetting />
               <LocationSetting />
+              <ManualSetting />
               <AboutSetting />
             </>
           ) : (
@@ -1064,6 +1065,29 @@ const SettingsBackupSetting = ({ disabled }: { disabled: boolean }) => {
     />
   )
 }
+
+/** 把功能介绍生成成一条对话（方便截图/分享），不覆盖现有会话。 */
+const ManualSetting = () => (
+  <SettingCell
+    label="使用说明对话"
+    description="生成一条「功能 → 痛点」的说明对话，方便截图或给别人看（不会覆盖现有对话）"
+    status={null}
+    action={
+      <Button
+        variant="outlined"
+        size="m"
+        className={styles.cellButton}
+        onClick={() => {
+          if (openManualSession()) {
+            closeSettings()
+          }
+        }}
+      >
+        载入说明对话
+      </Button>
+    }
+  />
+)
 
 /** 关于：显示应用版本（来自 APK 桥） */
 const AboutSetting = () => {
