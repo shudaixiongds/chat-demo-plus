@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import clsx from 'clsx'
 import { getVisibleMessages } from '../../services/chat/branches.js'
 import * as db from '../../services/chat/db.js'
@@ -66,6 +66,112 @@ const useActiveSession = () =>
       ? state.sessionCache[state.activeId]
       : undefined
   )
+
+/** 弹层面板右侧可拖动的滚动条：长列表/长内容可以一下拖到底。 */
+const DialogScrollRail = () => {
+  const railRef = useRef<HTMLDivElement>(null)
+  const thumbRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const rail = railRef.current
+    const thumb = thumbRef.current
+    const dialog = rail?.parentElement
+    if (!rail || !thumb || !dialog) {
+      return
+    }
+    const body = dialog.querySelector<HTMLElement>('.' + CSS.escape(styles.dialogBody))
+    if (!body) {
+      return
+    }
+    const update = () => {
+      const dialogRect = dialog.getBoundingClientRect()
+      const bodyRect = body.getBoundingClientRect()
+      const maxScroll = body.scrollHeight - body.clientHeight
+      const trackHeight = Math.max(0, bodyRect.height - 12)
+      if (maxScroll <= 2 || trackHeight <= 0) {
+        rail.style.opacity = '0'
+        rail.style.pointerEvents = 'none'
+        return
+      }
+      rail.style.top = bodyRect.top - dialogRect.top + 6 + 'px'
+      rail.style.height = trackHeight + 'px'
+      rail.style.opacity = '1'
+      rail.style.pointerEvents = 'auto'
+      const ratio = body.clientHeight / body.scrollHeight
+      const thumbHeight = Math.max(28, trackHeight * ratio)
+      thumb.style.height = thumbHeight + 'px'
+      thumb.style.top = (trackHeight - thumbHeight) * (body.scrollTop / maxScroll) + 'px'
+    }
+    update()
+    body.addEventListener('scroll', update, { passive: true })
+    window.addEventListener('resize', update)
+    const resizeObserver = new ResizeObserver(update)
+    resizeObserver.observe(body)
+    for (const child of Array.from(body.children)) {
+      resizeObserver.observe(child)
+    }
+    const mutationObserver = new MutationObserver(update)
+    mutationObserver.observe(body, { childList: true, subtree: true, characterData: true })
+    return () => {
+      body.removeEventListener('scroll', update)
+      window.removeEventListener('resize', update)
+      resizeObserver.disconnect()
+      mutationObserver.disconnect()
+    }
+  }, [])
+  const onPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
+    const rail = railRef.current
+    const thumb = thumbRef.current
+    const dialog = rail?.parentElement
+    if (!rail || !thumb || !dialog) {
+      return
+    }
+    const body = dialog.querySelector<HTMLElement>('.' + CSS.escape(styles.dialogBody))
+    if (!body) {
+      return
+    }
+    event.preventDefault()
+    event.stopPropagation()
+    const railRect = rail.getBoundingClientRect()
+    const trackHeight = railRect.height
+    const thumbHeight = thumb.clientHeight || 28
+    const usable = Math.max(trackHeight - thumbHeight, 1)
+    const maxScroll = Math.max(body.scrollHeight - body.clientHeight, 0)
+    const setFromClientY = (clientY: number) => {
+      const top = Math.min(Math.max(clientY - railRect.top - thumbHeight / 2, 0), usable)
+      body.scrollTop = (top / usable) * maxScroll
+    }
+    setFromClientY(event.clientY)
+    try {
+      rail.setPointerCapture(event.pointerId)
+    } catch {
+      /* ignore */
+    }
+    const onMove = (moveEvent: PointerEvent) => setFromClientY(moveEvent.clientY)
+    const onUp = (upEvent: PointerEvent) => {
+      try {
+        rail.releasePointerCapture(upEvent.pointerId)
+      } catch {
+        /* ignore */
+      }
+      rail.removeEventListener('pointermove', onMove)
+      rail.removeEventListener('pointerup', onUp)
+      rail.removeEventListener('pointercancel', onUp)
+    }
+    rail.addEventListener('pointermove', onMove)
+    rail.addEventListener('pointerup', onUp)
+    rail.addEventListener('pointercancel', onUp)
+  }
+  return (
+    <div
+      ref={railRef}
+      className={styles.dialogScrollRail}
+      onPointerDown={onPointerDown}
+      aria-hidden="true"
+    >
+      <div ref={thumbRef} className={styles.dialogScrollThumb} />
+    </div>
+  )
+}
 
 /** 扩展面板（全局/本会话搜索、分支树、收藏），挂在 App 顶层，任何页面都能弹。 */
 export const ExtrasOverlays = () => {
@@ -231,6 +337,7 @@ const SearchOverlay = ({ scope }: { scope: 'session' | 'global' }) => {
             </button>
           ))}
         </div>
+        <DialogScrollRail />
       </div>
     </div>
   )
@@ -404,6 +511,7 @@ const TreeOverlay = () => {
           </button>
           <span className={styles.muted}>回收站可恢复；预览下次发送内容；压缩把旧轮次压成摘要（旧内容保留在分支树）</span>
         </div>
+        <DialogScrollRail />
       </div>
     </div>
   )
@@ -670,6 +778,7 @@ const TrashOverlay = () => {
             </>
           )}
         </div>
+        <DialogScrollRail />
       </div>
     </div>
   )
@@ -832,6 +941,7 @@ const PreviewOverlay = () => {
             </>
           )}
         </div>
+        <DialogScrollRail />
       </div>
     </div>
   )
@@ -1051,6 +1161,7 @@ const CompressOverlay = () => {
             </>
           )}
         </div>
+        <DialogScrollRail />
       </div>
     </div>
   )
@@ -1101,6 +1212,7 @@ const FavoritesOverlay = () => {
             ))
           )}
         </div>
+        <DialogScrollRail />
       </div>
     </div>
   )

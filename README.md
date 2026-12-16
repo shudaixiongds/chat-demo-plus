@@ -30,7 +30,7 @@
 - **导出 / 迁移当前对话**：勾选轮次导出 Markdown、导出 DeepSeek 官方格式 ZIP（可导入本 App / RikkaHub / 官方 chat-demo）、把所选轮次复制成新对话（原对话不动），或把含全部分支的对话导出为 Markdown / JSON
 - **本地自动备份**：按天自动把整库（DeepSeek 导出 ZIP）存在应用自己的备份区，可设保留份数；支持立即备份、导出、恢复；设置也可单独导出/导入
 - **导入历史对话**：支持 DeepSeek 导出的 ZIP，可选「仅添加（存副本）」「仅添加（跳过重复）」或「覆盖全部」
-- **大对话性能**：一个会话默认只渲染最近 40 条消息（顶部可点「显示更早的 N 条消息」加载更多）；搜索、收藏、分支树定位到旧消息时会按需自动补载；超过 300 条消息的会话，分支树只列「有多个版本的分支点」（不再递归渲染几千个节点），普通消息用搜索/收藏定位
+- **大对话性能**：一个会话默认只渲染最近 40 条消息（顶部可点「显示更早的 N 条消息」加载更多）；搜索、收藏、分支树定位到旧消息时会按需自动补载；超过 300 条消息的会话，分支树只列「有多个版本的分支点」（不再递归渲染几千个节点），普通消息用搜索/收藏定位；分支树/这轮我看到了什么/压缩上下文/回收站/搜索/收藏面板右侧都有可拖动的滚动条，长内容可直接拖到底
 - **阅读辅助**：消息区左侧四个跳转按钮（上一轮 / 下一轮 / 回顶部 / 回底部）和右侧可拖动的整体滚动条，都是滑动时出现
 - **防手滑**「删除全部对话」收进默认折叠的「危险操作」区，需要展开并再次确认
 - **草稿自动保存**：输入框中未发送的文字会被保存，页面重载后可恢复
@@ -82,14 +82,14 @@ NODE_ENV=production pnpm exec rspack build -c rspack.config.ts
 - **联网**：只有 `https://api.deepseek.com`（聊天、文件上传、余额、DeepSeek 在线语音）；另有一个「去充值」外链 `https://platform.deepseek.com/top_up`，只在你点击时用浏览器打开。没有统计、广告或第三方服务器。
 - **数据**：对话与设置都存在手机本地（WebView 的 IndexedDB / localStorage），不会上传到除 DeepSeek API 以外的地方。
 
-当前发布版 **v4.2**（`release/ChatDemoPlus-v4.2.apk`，1,959,919 字节）：
+当前发布版 **v4.3**（`release/ChatDemoPlus-v4.3.apk`，1,959,919 字节）：
 
-- SHA-256：`953268041CF94874CDA34CC6D6293FE26CAB5FDE958B09D8E3B35CDDC9950143`
+- SHA-256：`1B03DD01EA3FFC57C89A0CF36A8BC7759B648A8F67DF6D5C86133C19DC6A32A6`
 - 签名证书 SHA-256：`d27b8b4e3f941253e4d77a233ffbea2e5a4a1d6ca997233ed9b3524b75036a5c`（自签，CN=chatdemo, O=local）
 - 正式版已关闭 WebView 调试（不调用 `WebView.setWebContentsDebuggingEnabled`）
 - 壳源码曾请 DeepSeek 官方 App 的 AI 阅读过，结论是行为克制、未发现后门；仅作参考，不是官方认证
 
-核对方法：下载后比对 SHA-256（Windows：`certutil -hashfile ChatDemoPlus-v4.2.apk SHA256`），或用 `apksigner verify --print-certs` 查看签名证书；也可以根据本仓库的源码和 `android/build.ps1` 自行构建（本项目没有 build.gradle，minSdk/target 写在 `android/AndroidManifest.xml`：minSdk 24、target 29，权限只有 INTERNET）。
+核对方法：下载后比对 SHA-256（Windows：`certutil -hashfile ChatDemoPlus-v4.3.apk SHA256`），或用 `apksigner verify --print-certs` 查看签名证书；也可以根据本仓库的源码和 `android/build.ps1` 自行构建（本项目没有 build.gradle，minSdk/target 写在 `android/AndroidManifest.xml`：minSdk 24、target 29，权限只有 INTERNET）。
 
 ### 发布签名与升级
 
