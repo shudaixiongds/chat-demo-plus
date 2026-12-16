@@ -50,7 +50,7 @@ export const manualRounds: ManualRound[] = [
   {
     question: '手机怎么连记忆库（MCP / Ombre）？',
     answer:
-      '设置 → 高级 → **MCP 记忆（Ombre）**：\n\n- 打开开关，填 **MCP 地址**（Ombre 用 streamable-http 运行，地址末尾一般是 /mcp；可以是同一 WiFi 下的 http://电脑IP:8000/mcp，也可以是 https 隧道，比如 https://xxx.trycloudflare.com/mcp）；有访问令牌就填，没有留空\n- 电脑 IP 变了要改地址：桌面 ob_http 快捷方式（D:\\ob_http.bat）每次启动都会显示当前应填的地址；手机和电脑要在同一 WiFi\n- 点「**测试连接**」，成功会列出工具（breath / hold / pulse …）\n- 「**提问时自动检索**」：每次发送前用你的问题调 breath，检索到的记忆会附在系统提示词后面\n- 「**回答后自动写入**」：每轮回答完调 hold 把本轮问答写进 Ombre（会消耗 Ombre 自己的打标模型）\n- 连不上会静默跳过，不影响聊天；「这轮我看到了什么」预览里也会显示实际检索到的记忆\n\n手机要能访问这个地址（同一局域网或隧道）。',
+      '设置 → 高级 → **MCP 记忆（Ombre）**：\n\n- 打开开关，填 **MCP 地址**（Ombre 用 streamable-http 运行，地址末尾一般是 /mcp；可以是同一 WiFi 下的 http://电脑IP:8000/mcp，也可以是 https 隧道，比如 https://xxx.trycloudflare.com/mcp）；有访问令牌就填，没有留空\n- 电脑 IP 变了要改地址：桌面 ob_http 快捷方式（D:\\ob_http.bat）每次启动都会显示当前应填的地址；手机和电脑要在同一 WiFi\n- 点「**测试连接**」，成功会列出工具（breath / hold / pulse …）\n- **小服务器/云主机也能放 Ombre**：按 Ombre-Brain（github.com/P0lar1zzZ/Ombre-Brain）的官方 README 用 Docker / Render / Zeabur 部署，或自行运行 `OMBRE_TRANSPORT=streamable-http python server.py`；用 HTTPS 反代后地址填 `https://你的域名/mcp`。ob 本身没有密码：放到公网一定要在反代上加鉴权（例如要求 `Authorization: Bearer 令牌`，再把同一个令牌填进 App 的「访问令牌」），或只放在自己的 VPN/内网里；不要直接把 8000 端口裸奔到公网\n- 「**提问时自动检索**」：每次发送前用你的问题调 breath，检索到的记忆会附在系统提示词后面\n- 「**回答后自动写入**」：每轮回答完调 hold 把本轮问答写进 Ombre（会消耗 Ombre 自己的打标模型）\n- 连不上会静默跳过，不影响聊天；「这轮我看到了什么」预览里也会显示实际检索到的记忆\n\n手机要能访问这个地址（同一局域网或隧道）。',
   },
   {
     question: '历史对话多了找不到，或者想收藏某句话？',
