@@ -107,9 +107,13 @@ export const zh = {
   apiKeyVerificationFailed: '校验失败：{message}',
   historyImport: '导入历史对话',
   historyImportConfirm: '确认导入',
-  historyImportConfirmTitle: '确认导入历史对话？',
-  historyImportConfirmDescription: '上传的历史对话会覆盖当前所有对话记录，是否确认导入？',
-  historyImportDescription: '导入历史对话会覆盖全部本地对话和附件，支持 DeepSeek 导出的 ZIP 文件。',
+  historyImportConfirmTitle: '导入历史对话',
+  historyImportConfirmDescription:
+    '上传的历史对话可以只添加到现有对话里，也可以覆盖当前所有对话记录。请选择：',
+  historyImportDescription:
+    '支持 DeepSeek 导出的 ZIP 文件；可选「仅添加」（保留现有对话）或「覆盖全部」（清空现有对话后导入）。',
+  historyImportAppendOnly: '仅添加',
+  historyImportReplaceAll: '覆盖全部',
   historyImportedOne: '已导入 1 个对话',
   historyImported: '已导入 {count} 个对话',
   historyImportFailed:

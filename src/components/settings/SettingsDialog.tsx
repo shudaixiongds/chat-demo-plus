@@ -666,8 +666,15 @@ const ImportConfirm = ({
           <Button variant="outlined" size="m" autoFocus onClick={historyImport.cancel}>
             {t('cancel')}
           </Button>
-          <Button variant="dangerOutlined" size="m" onClick={() => void historyImport.confirm()}>
-            {t('historyImportConfirm')}
+          <Button variant="outlined" size="m" onClick={() => void historyImport.confirm('append')}>
+            {t('historyImportAppendOnly')}
+          </Button>
+          <Button
+            variant="dangerOutlined"
+            size="m"
+            onClick={() => void historyImport.confirm('replace')}
+          >
+            {t('historyImportReplaceAll')}
           </Button>
         </>
       }
@@ -778,7 +785,7 @@ const useHistoryImport = () => {
   const [status, setStatus] = useState<Status>(null)
   const importing = useRef(false)
 
-  const confirm = async () => {
+  const confirm = async (mode: 'replace' | 'append') => {
     if (!file || importing.current) {
       return
     }
@@ -787,8 +794,10 @@ const useHistoryImport = () => {
     setProgress({ processed: 0 })
     setStatus(null)
     try {
-      const count = await importHistory(file, (processed, total) =>
-        setProgress({ processed, total })
+      const count = await importHistory(
+        file,
+        (processed, total) => setProgress({ processed, total }),
+        mode
       )
       setStatus({ key: count === 1 ? 'historyImportedOne' : 'historyImported', params: { count } })
     } catch {

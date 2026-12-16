@@ -1,7 +1,7 @@
 import { formatDate } from '../../utils/format.js'
 import * as db from './db.js'
 import type { ImportProgressCallback } from './history/importArchive.js'
-import { replaceHistory, useChatStore } from './store.js'
+import { appendHistory, replaceHistory, useChatStore } from './store.js'
 import type { BackupEntry } from './db.js'
 import type { Session } from './types.js'
 
@@ -77,14 +77,23 @@ export const restoreLocalBackup = async (
 }
 
 /**
- * 确认覆盖后调用：先检查 ZIP 格式与版本，校验失败时保留正在生成的回答；
- * 通过后从 ZIP 流式写入暂存，成功才替换原有会话与图片原件。返回导入的会话数。
+ * 先检查 ZIP 格式与版本，校验失败时保留正在生成的回答；
+ * 通过后从 ZIP 流式写入暂存，成功后：
+ * - mode = 'replace'（默认）：替换原有会话与图片原件；
+ * - mode = 'append'：并入现有会话，不覆盖已有对话。
+ * 返回本次导入的会话数。
  */
-export const importHistory = (file: File, onProgress?: ImportProgressCallback): Promise<number> =>
+export const importHistory = (
+  file: File,
+  onProgress?: ImportProgressCallback,
+  mode: 'replace' | 'append' = 'replace'
+): Promise<number> =>
   enqueueBackup(async () => {
     const { checkArchiveFormat, importArchive } = await import('./history/importArchive.js')
     await checkArchiveFormat(file)
-    return replaceHistory(() => importArchive(file, onProgress))
+    return mode === 'append'
+      ? appendHistory(() => importArchive(file, onProgress))
+      : replaceHistory(() => importArchive(file, onProgress))
   })
 
 /** 确认删除后调用：以空历史原子替换全部本地会话与附件，保留 API Key 和其他设置。 */

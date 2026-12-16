@@ -112,11 +112,13 @@ export const en = {
   apiKeyVerificationFailed: 'Verification failed: {message}',
   historyImport: 'Import chat history',
   historyImportConfirm: 'Import',
-  historyImportConfirmTitle: 'Import chat history?',
+  historyImportConfirmTitle: 'Import chat history',
   historyImportConfirmDescription:
-    'The uploaded chat history will replace all your current chats. Import anyway?',
+    'The uploaded chat history can be added to your current chats, or replace all current chats. Choose one:',
   historyImportDescription:
-    'Importing chat history replaces all local chats and attachments. Supports ZIP files exported from DeepSeek.',
+    'Supports ZIP files exported from DeepSeek. Choose "Add only" to keep existing chats, or "Replace all" to replace local chats and attachments.',
+  historyImportAppendOnly: 'Add only',
+  historyImportReplaceAll: 'Replace all',
   historyImportedOne: 'Imported 1 chat',
   historyImported: 'Imported {count} chats',
   historyImportFailed:

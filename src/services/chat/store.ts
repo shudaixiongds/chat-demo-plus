@@ -448,6 +448,51 @@ export const replaceHistory = async (write: () => Promise<void>): Promise<number
   }
 }
 
+/**
+ * 追加导入：把暂存中导入的会话/文件并入现有数据，不清空当前对话。
+ * 导入的会话 id 与现有的重复时会自动换新 id；原有会话、草稿和当前打开位置保持不变。
+ */
+export const appendHistory = async (write: () => Promise<void>): Promise<number> => {
+  if (get().importingHistory) {
+    throw new Error('History import is already in progress')
+  }
+  set({ importingHistory: true })
+  try {
+    await Promise.all(deletionTasks)
+    await waitForIdle()
+    await db.clearStaging()
+    let added: SessionSummary[]
+    try {
+      await write()
+      added = await db.mergeStaging()
+    } catch (error) {
+      await db.clearStaging().catch(db.reportStorageError('clear unfinished history append'))
+      throw error
+    }
+    const summaries = await db.loadSessionSummaries()
+    const byId = new Map<string, SessionSummary>()
+    for (const summary of summaries) {
+      byId.set(summary.id, summary)
+    }
+    // 内存里比库里新的会话（例如刚改过名还没落盘）优先保留。
+    for (const summary of get().sessions) {
+      const stored = byId.get(summary.id)
+      if (!stored || summary.updatedAt > stored.updatedAt) {
+        byId.set(summary.id, summary)
+      }
+    }
+    set({
+      ready: true,
+      initError: false,
+      sessions: sortSessions([...byId.values()]),
+    })
+    return added.length
+  } finally {
+    set({ importingHistory: false })
+    retrySaveSessions()
+  }
+}
+
 export const newChat = () => {
   if (!get().importingHistory) {
     set({ activeId: null })

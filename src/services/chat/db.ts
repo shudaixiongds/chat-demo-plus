@@ -1,5 +1,11 @@
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb'
-import { toSessionSummary, type Session, type SessionSummary } from './types.js'
+import { createId } from '../../utils/id.js'
+import {
+  toSessionSummary,
+  type Message,
+  type Session,
+  type SessionSummary,
+} from './types.js'
 
 /** IndexedDB 存储结构版本；新增或调整存储、索引时递增。 */
 const DB_VERSION = 12
@@ -273,6 +279,76 @@ export const commitStaging = async (): Promise<SessionSummary[]> => {
   await Promise.all([move('sessionsStaging', 'sessions'), move('filesStaging', 'files'), tx.done])
   // 直接返回本次提交的列表，调用方无需在替换成功后再发起可能失败的读取。
   return summaries
+}
+
+/** 给一条会话和它的所有消息换新 id，避免并入时和已有会话/消息冲突。 */
+const cloneSessionWithNewIds = (session: Session): Session => {
+  const idMap = new Map<string, string>()
+  for (const message of session.messages) {
+    idMap.set(message.id, createId())
+  }
+  const messages: Message[] = session.messages.map((message) => {
+    const next: Message = { ...message, id: idMap.get(message.id) ?? createId() }
+    if (next.parentId !== undefined) {
+      next.parentId = next.parentId === null ? null : (idMap.get(next.parentId) ?? next.parentId)
+    }
+    if (next.selectedChildId !== undefined) {
+      next.selectedChildId = idMap.get(next.selectedChildId) ?? next.selectedChildId
+    }
+    return next
+  })
+  const root =
+    session.rootMessageId == null
+      ? session.rootMessageId
+      : (idMap.get(session.rootMessageId) ?? session.rootMessageId)
+  return { ...session, id: createId(), messages, rootMessageId: root }
+}
+
+/**
+ * 追加导入：把暂存里的会话/文件并入现有数据，不清空已有会话。
+ * 遇到已有同一 id 的会话时，给导入的会话换一套新 id 再放入（不覆盖原会话）。
+ * 返回本次新加入的会话摘要。
+ */
+export const mergeStaging = async (): Promise<SessionSummary[]> => {
+  const added: SessionSummary[] = []
+  const tx = (await getDB()).transaction(
+    ['sessions', 'sessionSummaries', 'files', 'sessionsStaging', 'filesStaging'],
+    'readwrite'
+  )
+  try {
+    for (
+      let cursor = await tx.objectStore('filesStaging').openCursor();
+      cursor;
+      cursor = await cursor.continue()
+    ) {
+      await tx.objectStore('files').put(cursor.value)
+    }
+    const sessionsStore = tx.objectStore('sessions')
+    const summariesStore = tx.objectStore('sessionSummaries')
+    const usedIds = new Set(
+      (await summariesStore.getAll()).map((summary) => summary.id)
+    )
+    for (
+      let cursor = await tx.objectStore('sessionsStaging').openCursor();
+      cursor;
+      cursor = await cursor.continue()
+    ) {
+      const staged = cursor.value as Session
+      const session = usedIds.has(staged.id) ? cloneSessionWithNewIds(staged) : staged
+      usedIds.add(session.id)
+      await sessionsStore.put(session)
+      const summary = storedSummary(session)
+      await summariesStore.put(summary)
+      added.push(toSessionSummary(summary))
+    }
+    await tx.objectStore('sessionsStaging').clear()
+    await tx.objectStore('filesStaging').clear()
+  } catch (error) {
+    abortTransaction(tx)
+    throw error
+  }
+  await tx.done
+  return added
 }
 
 /** 本地存储失败不打断对话，只在控制台留痕 */
