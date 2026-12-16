@@ -89,6 +89,12 @@ export type AssistantMessage = MessageBranch & {
   prefix: boolean
   /** 压缩上下文生成的「前情提要」卡；会附在系统提示词后，本身不按普通回答回传。 */
   summary?: boolean
+  /** 压缩前的旧分支根 id（用于「切回压缩前」） */
+  compressedFrom?: string
+  /** 被压缩掉的轮次（用户/回答消息 id）；卡里可以折叠展开查看 */
+  compressedRounds?: { userId: string; assistantId: string }[]
+  /** 是否是「无感自动」触发的压缩 */
+  compressedAuto?: boolean
   status: ReplyStatus
   /** 可识别的内容块按接收顺序排列；续写产生的块追加在已有块之后 */
   blocks: ReplyBlock[]

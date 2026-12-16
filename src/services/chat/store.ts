@@ -1611,7 +1611,8 @@ export const openManualSession = (): string | null => {
 export const applyCompression = (
   sessionId: string,
   summaryText: string,
-  keepUserIds: string[]
+  keepUserIds: string[],
+  options?: { auto?: boolean }
 ): boolean => {
   if (get().importingHistory || deletingSessions.has(sessionId)) {
     return false
@@ -1624,6 +1625,7 @@ export const applyCompression = (
   const path = getVisibleMessages(session)
   const keep = new Set(keepUserIds)
   const now = Date.now()
+  const compressedRounds: { userId: string; assistantId: string }[] = []
   const summary: AssistantMessage = {
     id: createId(),
     role: 'assistant',
@@ -1635,6 +1637,9 @@ export const applyCompression = (
     status: 'done',
     blocks: [{ type: 'text', text: summaryText }],
     summary: true,
+    compressedFrom: path[0]?.id,
+    compressedRounds,
+    compressedAuto: options?.auto ?? false,
     parentId: null,
     selectedChildId: undefined,
   }
@@ -1654,6 +1659,8 @@ export const applyCompression = (
         parentId: null,
         selectedChildId: undefined,
       })
+    } else {
+      compressedRounds.push({ userId: user.id, assistantId: reply.id })
     }
     i += 1
   }

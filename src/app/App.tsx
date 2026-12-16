@@ -26,6 +26,7 @@ import {
   messageTextOf,
   useAutoRead,
   useDisplay,
+  useExtras,
   useTtsEngine,
 } from '../services/chat/extras.js'
 import { getVisibleMessages } from '../services/chat/branches.js'
@@ -119,9 +120,15 @@ export const App = () => {
       }
       const finished = Object.keys(previous.streaming).filter((id) => !state.streaming[id])
       for (const id of finished) {
-        void maybeAutoCompress(id).then((compressed) => {
-          if (compressed) {
-            showToast('已自动压缩上下文，生成「前情提要」')
+        void maybeAutoCompress(id).then((oldRoot) => {
+          if (oldRoot) {
+            showToast('已自动压缩上下文，生成「前情提要」', {
+              label: '切回压缩前',
+              run: () => {
+                selectSession(id)
+                useExtras.getState().requestFocus(id, oldRoot)
+              },
+            })
           }
         })
       }

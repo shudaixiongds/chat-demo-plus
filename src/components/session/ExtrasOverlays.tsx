@@ -215,6 +215,7 @@ type SearchHit = {
   sessionTitle: string
   messageId: string
   role: 'user' | 'assistant'
+  summary?: boolean
   snippet: string
   at: number
 }
@@ -229,7 +230,8 @@ const collectHits = (
     if (hits.length >= max) {
       return
     }
-    const text = messageTextOf(message)
+    const isSummary = message.role === 'assistant' && !!message.summary
+    const text = messageTextOf(message) + (isSummary ? '\n前情提要 压缩' : '')
     const index = text.toLowerCase().indexOf(keyword)
     if (index >= 0) {
       hits.push({
@@ -237,6 +239,7 @@ const collectHits = (
         sessionTitle: session.title || '（无标题）',
         messageId: message.id,
         role: message.role,
+        summary: isSummary,
         snippet: excerpt(text, index, keyword.length),
         at: message.createdAt,
       })
@@ -330,7 +333,8 @@ const SearchOverlay = ({ scope }: { scope: 'session' | 'global' }) => {
               onClick={() => goTo(hit.sessionId, hit.messageId)}
             >
               <div className={styles.resultTitle}>
-                {hit.sessionTitle} · {hit.role === 'user' ? '我的提问' : 'AI 回答'}
+                {hit.sessionTitle} ·{' '}
+                {hit.summary ? '前情提要' : hit.role === 'user' ? '我的提问' : 'AI 回答'}
                 {hit.at > 0 ? ' · ' + formatTime(hit.at) : ''}
               </div>
               <div className={styles.resultSnippet}>{hit.snippet}</div>
@@ -400,6 +404,16 @@ const TreeOverlay = () => {
   }
   const roleLabel = (message: Message) =>
     message.role === 'user' ? '我' : message.role === 'assistant' && message.summary ? '摘要' : 'AI'
+  const compressedFromIds = useMemo(() => {
+    const ids = new Set<string>()
+    for (const message of activeSession?.messages ?? []) {
+      if (message.role === 'assistant' && message.compressedFrom) {
+        ids.add(message.compressedFrom)
+      }
+    }
+    return ids
+  }, [activeSession])
+  const hasSummaryRoot = roots.some((root) => root.role === 'assistant' && root.summary)
   return (
     <div className={styles.overlay} onClick={closePanel}>
       <div className={styles.dialog} onClick={(event) => event.stopPropagation()}>
@@ -430,6 +444,33 @@ const TreeOverlay = () => {
               <div className={styles.muted} style={{ marginBottom: 8 }}>
                 对话较大，只列出有多个版本的分支点（完整消息请用搜索/收藏定位）。点父节点或下面任一版本可切过去。
               </div>
+              {roots.length > 1 ? (
+                <div style={{ borderTop: '1px solid #eee', padding: '6px 0' }}>
+                  <div className={styles.muted} style={{ marginBottom: 4 }}>
+                    会话开头（根分支）：压缩前 / 前情提要（当前）
+                  </div>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
+                    {roots.map((root) => (
+                      <button
+                        key={root.id}
+                        type="button"
+                        className={styles.tool}
+                        style={pathSet.has(root.id) ? { background: '#eef2ff' } : undefined}
+                        onClick={() =>
+                          useExtras.getState().requestFocus(activeSession.id, root.id)
+                        }
+                      >
+                        {root.role === 'assistant' && root.summary
+                          ? '前情提要'
+                          : compressedFromIds.has(root.id) || hasSummaryRoot
+                            ? '压缩前'
+                            : roleLabel(root)}{' '}
+                        · {treeText(root)}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ) : null}
               {branchGroups.length === 0 ? (
                 <div className={styles.muted}>这条对话只有一条线，没有分支点。</div>
               ) : (

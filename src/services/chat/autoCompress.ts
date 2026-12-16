@@ -33,33 +33,33 @@ export const contextPercentOfSession = (session: Session): number | null => {
  * 回答完成后调用：开了「无感自动」、填了阈值和保留轮次且到阈值，就自动压一次。
  * 失败静默（不影响聊天）；返回是否真的压缩了。
  */
-export const maybeAutoCompress = async (sessionId: string): Promise<boolean> => {
+export const maybeAutoCompress = async (sessionId: string): Promise<string | null> => {
   const settings = useCompressSettings.getState()
   if (settings.mode !== 'auto' || settings.threshold === null || settings.keep === null) {
-    return false
+    return null
   }
   if (running.has(sessionId)) {
-    return false
+    return null
   }
   const state = useChatStore.getState()
   if (state.importingHistory) {
-    return false
+    return null
   }
   const session = state.sessionCache[sessionId]
   if (!session) {
-    return false
+    return null
   }
   const percent = contextPercentOfSession(session)
   if (percent === null || percent < settings.threshold) {
-    return false
+    return null
   }
   const path = getVisibleMessages(session)
   const rounds = collectCompressRounds(path)
   if (rounds.length <= settings.keep) {
-    return false
+    return null
   }
   if (!useSettings.getState().apiKey) {
-    return false
+    return null
   }
   running.add(sessionId)
   try {
@@ -69,9 +69,12 @@ export const maybeAutoCompress = async (sessionId: string): Promise<boolean> => 
       toSummarize.map((round) => ({ question: round.question, answer: round.answer })),
       priorSummaryOf(path)
     )
-    return applyCompression(sessionId, text, keepIds)
+    // 压缩成功后返回旧分支根 id，供「切回压缩前」提示使用。
+    return applyCompression(sessionId, text, keepIds, { auto: true })
+      ? (path[0]?.id ?? null)
+      : null
   } catch {
-    return false
+    return null
   } finally {
     running.delete(sessionId)
   }
