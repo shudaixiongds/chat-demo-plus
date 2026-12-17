@@ -22,7 +22,7 @@ import { ReadAloudButton } from './ReadAloudButton.js'
 import { CopyButton } from './CopyButton.js'
 import { isLowBalance, useBalance } from '../../services/balance.js'
 import { useContextWarning } from '../../services/chat/contextWarning.js'
-import { CONTEXT_WARNING_PERCENT } from '../../services/chat/compression.js'
+import { contextWarningPercentOf, useCompressSettings } from '../../services/chat/compression.js'
 import { usePersona } from '../../services/chat/persona.js'
 import { UsageBowlIcon, UsageCoinIcon, UsageDetails } from './UsageInfo.js'
 import { ReplyArea } from './ReplyArea.js'
@@ -76,12 +76,20 @@ export const AssistantMessage = memo(function AssistantMessage({
       (usage.output_tokens ?? 0)
     : 0
   const contextPct = contextTokens > 0 ? (contextTokens / 1_000_000) * 100 : null
-  // 上下文 >=90% 且已叉掉提示后，最后一条回答的百分比变成橙色 2 倍大（提醒你该压缩了）。
+  const compressMode = useCompressSettings((state) => state.mode)
+  const compressThreshold = useCompressSettings((state) => state.threshold)
+  const compressKeep = useCompressSettings((state) => state.keep)
+  const contextWarningPercent = contextWarningPercentOf(
+    compressMode,
+    compressThreshold,
+    compressKeep
+  )
+  // 上下文达到动态提示线且已叉掉提示后，最后一条回答的百分比变成橙色 2 倍大（提醒你该压缩了）。
   const bigContextWarn =
     isLast &&
     contextWarnDismissed &&
     contextPct !== null &&
-    contextPct >= CONTEXT_WARNING_PERCENT
+    contextPct >= contextWarningPercent
   const thinkingText = message.blocks
     .map((block) => (block.type === 'thinking' ? block.thinking : ''))
     .filter(Boolean)

@@ -5,12 +5,39 @@ export type Theme = 'light' | 'dark'
 
 const query = window.matchMedia('(prefers-color-scheme: dark)')
 
-const subscribeOsTheme = (listener: () => void) => {
-  query.addEventListener('change', listener)
-  return () => query.removeEventListener('change', listener)
+/**
+ * Android 壳固定使用浅色 Activity 主题时，WebView 的 prefers-color-scheme 会一直报 light；
+ * 壳通过桥把系统的 uiMode 传进来，并在配置变化时派发事件通知网页。
+ */
+type ThemeBridge = {
+  getSystemTheme?: () => string
+  setSystemBars?: (theme: string, color: string) => void
 }
 
-const getOsTheme = (): Theme => (query.matches ? 'dark' : 'light')
+const SYSTEM_THEME_EVENT = 'dsh-system-theme-changed'
+
+const getHostSystemTheme = (): Theme | null => {
+  const bridge = (window as unknown as { AndroidUI?: ThemeBridge }).AndroidUI
+  if (!bridge || typeof bridge.getSystemTheme !== 'function') {
+    return null
+  }
+  try {
+    return bridge.getSystemTheme() === 'dark' ? 'dark' : 'light'
+  } catch {
+    return null
+  }
+}
+
+const subscribeOsTheme = (listener: () => void) => {
+  query.addEventListener('change', listener)
+  window.addEventListener(SYSTEM_THEME_EVENT, listener)
+  return () => {
+    query.removeEventListener('change', listener)
+    window.removeEventListener(SYSTEM_THEME_EVENT, listener)
+  }
+}
+
+const getOsTheme = (): Theme => getHostSystemTheme() ?? (query.matches ? 'dark' : 'light')
 
 const resolveTheme = (preference: ThemePreference, osTheme: Theme): Theme =>
   preference === 'system' ? osTheme : preference
@@ -22,10 +49,40 @@ export const useTheme = (): Theme => {
   return resolveTheme(preference, osTheme)
 }
 
+/** 把 CSS 的 rgb()/rgba() 转成 Android Color.parseColor 能接收的 #RRGGBB；认不出时返回空串。 */
+const cssColorToHex = (color: string): string => {
+  const match = color.match(/^rgba?\((\d+),\s*(\d+),\s*(\d+)(?:,\s*[\d.]+)?\)$/)
+  if (!match) {
+    return ''
+  }
+  return (
+    '#' +
+    match
+      .slice(1, 4)
+      .map((part) => Math.max(0, Math.min(255, Number(part))).toString(16).padStart(2, '0'))
+      .join('')
+  )
+}
+
+/** 同步 APK 的状态栏/导航栏颜色与图标明暗。浏览器里没有 AndroidUI 桥，直接跳过。 */
+const syncSystemBars = (backgroundColor: string) => {
+  const bridge = (window as unknown as { AndroidUI?: ThemeBridge }).AndroidUI
+  if (!bridge || typeof bridge.setSystemBars !== 'function') {
+    return
+  }
+  const theme = document.body.classList.contains('dark') ? 'dark' : 'light'
+  try {
+    bridge.setSystemBars(theme, cssColorToHex(backgroundColor))
+  } catch {
+    /* 忽略桥异常 */
+  }
+}
+
 const syncPageBackground = () => {
   const backgroundColor = getComputedStyle(document.body).backgroundColor
   document.documentElement.style.backgroundColor = backgroundColor
   document.querySelector('meta[name="theme-color"]')?.setAttribute('content', backgroundColor)
+  syncSystemBars(backgroundColor)
 }
 
 /** 同步页面主题、根画布背景和支持 theme-color 的浏览器栏。 */
@@ -67,5 +124,6 @@ export const setupTheme = () => {
     window.addEventListener('load', syncPageBackground, { once: true })
   }
   query.addEventListener('change', syncTheme)
+  window.addEventListener(SYSTEM_THEME_EVENT, syncTheme)
   useSettings.subscribe(syncTheme)
 }

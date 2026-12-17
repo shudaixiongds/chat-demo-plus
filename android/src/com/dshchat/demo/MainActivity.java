@@ -2,9 +2,15 @@ package com.dshchat.demo;
 
 import android.app.Activity;
 import android.content.Intent;
+import android.content.res.Configuration;
+import android.graphics.Color;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
+import android.view.View;
 import android.view.ViewGroup;
+import android.view.Window;
+import android.view.WindowManager;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
@@ -50,6 +56,9 @@ public class MainActivity extends Activity {
 
         WebSettings settings = webView.getSettings();
         settings.setJavaScriptEnabled(true);
+        // 本地页面是 https://appassets...，局域网 MCP 常是 http://192.168.x.x:8000/mcp；
+        // 允许混合内容，否则 WebView 会拦截 http 的 fetch。只用于用户自己配置的 MCP 地址。
+        settings.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
         settings.setDomStorageEnabled(true);
         settings.setDatabaseEnabled(true);
         settings.setAllowFileAccess(false);
@@ -129,7 +138,75 @@ public class MainActivity extends Activity {
         webView.addJavascriptInterface(new UiBridge(), "AndroidUI");
         initTts(null);
 
+        applySystemBars(isSystemDark(), null);
         webView.loadUrl(START_URL);
+    }
+
+    private boolean isSystemDark() {
+        return (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
+                == Configuration.UI_MODE_NIGHT_YES;
+    }
+
+    /** 同步状态栏/导航栏颜色和图标明暗；color 为空时使用主题默认背景色。 */
+    private void applySystemBars(final boolean dark, final String color) {
+        Window window = getWindow();
+        if (window == null) {
+            return;
+        }
+        window.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
+        window.clearFlags(WindowManager.LayoutParams.FLAG_TRANSLUCENT_STATUS);
+        int barColor;
+        try {
+            barColor = color != null && !color.isEmpty()
+                    ? Color.parseColor(color)
+                    : Color.parseColor(dark ? "#151517" : "#FFFFFF");
+        } catch (IllegalArgumentException e) {
+            barColor = dark ? 0xFF151517 : 0xFFFFFFFF;
+        }
+        window.setStatusBarColor(barColor);
+        window.setNavigationBarColor(barColor);
+        View decor = window.getDecorView();
+        if (decor == null) {
+            return;
+        }
+        int flags = decor.getSystemUiVisibility();
+        if (Build.VERSION.SDK_INT >= 23) {
+            if (dark) {
+                flags &= ~View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+            } else {
+                flags |= View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+            }
+        }
+        if (Build.VERSION.SDK_INT >= 26) {
+            if (dark) {
+                flags &= ~View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+            } else {
+                flags |= View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+            }
+        }
+        decor.setSystemUiVisibility(flags);
+    }
+
+    private void notifyWebSystemTheme() {
+        if (webView != null) {
+            webView.evaluateJavascript(
+                    "window.dispatchEvent(new Event('dsh-system-theme-changed'))", null);
+        }
+    }
+
+    @Override
+    public void onConfigurationChanged(Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        boolean dark = (newConfig.uiMode & Configuration.UI_MODE_NIGHT_MASK)
+                == Configuration.UI_MODE_NIGHT_YES;
+        applySystemBars(dark, null);
+        notifyWebSystemTheme();
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        notifyWebSystemTheme();
     }
 
     @Override
@@ -365,6 +442,21 @@ public class MainActivity extends Activity {
     }
 
     public class UiBridge {
+        @JavascriptInterface
+        public String getSystemTheme() {
+            return isSystemDark() ? "dark" : "light";
+        }
+
+        @JavascriptInterface
+        public void setSystemBars(final String theme, final String color) {
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    applySystemBars("dark".equals(theme), color);
+                }
+            });
+        }
+
         @JavascriptInterface
         public void setTextZoom(final int percent) {
             runOnUiThread(new Runnable() {

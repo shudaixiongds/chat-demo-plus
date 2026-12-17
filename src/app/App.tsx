@@ -1,5 +1,6 @@
 import { useEffect } from 'react'
 import { useTranslate } from '../i18n/index.js'
+import { useTheme } from './theme.js'
 import { useSettings } from '../services/settings.js'
 import { useIsMobile, useMobileViewport, usePreventPageScroll } from './viewport.js'
 import {
@@ -66,6 +67,7 @@ export const App = () => {
   )
   const activeId = useChatStore((state) => state.activeId)
   const dim = useDisplay((state) => state.dim)
+  const theme = useTheme()
 
   usePreventPageScroll(isMobile)
 
@@ -287,7 +289,7 @@ export const App = () => {
       <SettingsDialog />
       <Toast />
       <ExtrasOverlays />
-      {dim > 0 ? (
+      {theme === 'dark' && dim > 0 ? (
         <div
           style={{
             position: 'fixed',

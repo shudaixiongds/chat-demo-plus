@@ -410,7 +410,7 @@ const DisplaySetting = () => {
       />
       <SettingCell
         label="夜间遮罩"
-        description={`${Math.round(dim * 100)}%`}
+        description={`${Math.round(dim * 100)}% · 仅夜间模式生效`}
         status={null}
         action={
           <input
@@ -1282,7 +1282,7 @@ const CompressionSetting = () => {
     <>
       <SettingCell
         label="压缩上下文"
-        description="聊长了把前面的对话压成一张「前情提要」卡（旧消息全部保留在分支树里）。手动入口：分支树面板底部 →「压缩上下文」。到 90% 会弹一次提醒。"
+        description="聊长了把前面的对话压成一张「前情提要」卡（旧消息全部保留在分支树里）。手动入口：分支树面板底部 →「压缩上下文」。到自动压缩阈值的 90% 会弹一次提醒（未设阈值或自动压缩未生效时仍按 90%）。"
         status={null}
         action={null}
       />
@@ -1308,7 +1308,7 @@ const CompressionSetting = () => {
       />
       <SettingCell
         label="自动压缩阈值"
-        description="到了这个上下文百分比就自动压一次（留空 = 不自动压缩）。默认空，聊到 90% 会提示。"
+        description="到了这个上下文百分比就自动压一次（留空 = 不自动压缩）。会在它的 90% 先弹提醒，不会没提示就自动压；留空或自动压缩未生效时，提醒线仍是 90%。"
         status={null}
         action={
           <input

@@ -11,7 +11,7 @@ const readDismissed = () => {
 }
 
 type ContextWarningState = {
-  /** 本次「>=90%」期间是否已经被叉掉（持久化；低于 90% 时重置） */
+  /** 本次「达到提示线」期间是否已经被叉掉（持久化；低于当前提示线时重置） */
   dismissed: boolean
   dismiss: () => void
   reset: () => void

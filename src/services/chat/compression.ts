@@ -10,8 +10,21 @@ const MODE_KEY = 'dsh-ext:compress-mode'
 const THRESHOLD_KEY = 'dsh-ext:compress-threshold'
 const KEEP_KEY = 'dsh-ext:compress-keep'
 
-/** 上下文到 90% 时的固定提醒线（不是自动压缩阈值）。 */
+/** 自动压缩没生效时，提醒线按上下文 100% 的 90% 算。 */
 export const CONTEXT_WARNING_PERCENT = 90
+
+/**
+ * 提醒线：自动压缩真的会触发时取它的阈值的 90%（例：阈值 80 → 72% 提示），
+ * 否则回到上下文的 90%。这样不会出现「还没提示就自动压缩」。
+ */
+export const contextWarningPercentOf = (
+  mode: CompressMode,
+  threshold: number | null,
+  keep: number | null
+): number => {
+  const autoActive = mode === 'auto' && threshold !== null && keep !== null
+  return autoActive ? threshold * 0.9 : CONTEXT_WARNING_PERCENT
+}
 
 const readMode = (): CompressMode => {
   try {
