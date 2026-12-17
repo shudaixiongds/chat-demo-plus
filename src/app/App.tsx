@@ -68,6 +68,7 @@ export const App = () => {
   const activeId = useChatStore((state) => state.activeId)
   const dim = useDisplay((state) => state.dim)
   const theme = useTheme()
+  const voiceInputEnabled = useSettings((state) => state.voiceInputEnabled)
 
   usePreventPageScroll(isMobile)
 
@@ -85,6 +86,22 @@ export const App = () => {
       }
     }
   }, [])
+
+  // 语音输入默认关闭；把开关同步给 Android 壳，关闭时壳会拒绝网页的麦克风请求。
+  useEffect(() => {
+    const uiBridge = (
+      window as unknown as {
+        AndroidUI?: { setVoiceInputEnabled?: (enabled: boolean) => void }
+      }
+    ).AndroidUI
+    if (uiBridge && typeof uiBridge.setVoiceInputEnabled === 'function') {
+      try {
+        uiBridge.setVoiceInputEnabled(voiceInputEnabled)
+      } catch {
+        /* ignore */
+      }
+    }
+  }, [voiceInputEnabled])
 
   // 自动备份：就绪后检查一次，之后每 30 分钟再检查（是否到间隔由 maybeAutoBackup 判断）
   useEffect(() => {

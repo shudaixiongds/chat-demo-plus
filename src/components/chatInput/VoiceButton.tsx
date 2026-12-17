@@ -26,6 +26,7 @@ export const VoiceButton = ({
 }) => {
   const t = useTranslate()
   const recording = status === 'recording'
+  const starting = status === 'starting'
 
   const label = disabled
     ? t('voiceInputRequiresHttps')
@@ -33,7 +34,9 @@ export const VoiceButton = ({
       ? t('voiceInputStop')
       : status === 'transcribing'
         ? t('voiceInputCancel')
-        : t('voiceInput')
+        : starting
+          ? t('voiceInputStarting')
+          : t('voiceInput')
 
   return (
     <>
@@ -55,7 +58,9 @@ export const VoiceButton = ({
             }
           }}
         >
-          {recording ? (
+          {starting ? (
+            <span className={styles.loading} />
+          ) : recording ? (
             <span className={styles.active}>
               <span className={styles.halo} />
               <span className={styles.core} />

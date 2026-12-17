@@ -63,6 +63,7 @@ const Input = ({ sessionId }: { sessionId: string | null }) => {
   const importingHistory = useChatStore((state) => state.importingHistory)
   const isMobile = useIsMobile()
   const search = useSettings((state) => state.search)
+  const voiceInputEnabled = useSettings((state) => state.voiceInputEnabled)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const togglesRef = useRef<HTMLDivElement>(null)
@@ -135,6 +136,13 @@ const Input = ({ sessionId }: { sessionId: string | null }) => {
       }),
     [cancelVoice]
   )
+
+  // 关闭语音输入时立刻停止录音/转写，避免设置关掉后麦克风还在工作。
+  useEffect(() => {
+    if (!voiceInputEnabled) {
+      cancelVoice()
+    }
+  }, [voiceInputEnabled, cancelVoice])
 
   // 移动端录音时用频谱替代输入框内容
   const recording = voice.status === 'recording'
@@ -238,19 +246,21 @@ const Input = ({ sessionId }: { sessionId: string | null }) => {
           </Tooltip>
         </div>
         <div className={styles.right}>
-          <VoiceButton
-            status={voice.status}
-            disabled={!voice.available}
-            seconds={voice.seconds}
-            onClick={() => {
-              if (
-                voice.status !== 'idle' ||
-                (!useChatStore.getState().importingHistory && ensureApiKey())
-              ) {
-                void voice.toggle()
-              }
-            }}
-          />
+          {voiceInputEnabled ? (
+            <VoiceButton
+              status={voice.status}
+              disabled={!voice.available}
+              seconds={voice.seconds}
+              onClick={() => {
+                if (
+                  voice.status !== 'idle' ||
+                  (!useChatStore.getState().importingHistory && ensureApiKey())
+                ) {
+                  void voice.toggle()
+                }
+              }}
+            />
+          ) : null}
           <IconButton
             size="m"
             tone="primary"

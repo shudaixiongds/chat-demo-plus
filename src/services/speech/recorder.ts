@@ -21,10 +21,8 @@ export type Recording = {
 
 /** 开始录音；到达时长上限时调用 onLimit，由调用方决定何时 stop */
 export const startRecording = async (onLimit: () => void): Promise<Recording> => {
-  const stream = await navigator.mediaDevices.getUserMedia({
-    audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true },
-  })
   let context: AudioContext | undefined
+  let stream: MediaStream | undefined
   let source: MediaStreamAudioSourceNode | undefined
   let processor: ScriptProcessorNode | undefined
   let analyser: AnalyserNode | undefined
@@ -46,14 +44,22 @@ export const startRecording = async (onLimit: () => void): Promise<Recording> =>
         // 继续释放其余资源。
       }
     }
-    for (const track of stream.getTracks()) {
+    for (const track of stream?.getTracks() ?? []) {
       track.stop()
     }
     void context?.close().catch(() => {})
   }
 
   try {
+    // 在点击的用户手势里先建 AudioContext。若等 getUserMedia 授权之后再建，
+    // 一些 Android WebView 会让它一直 suspended，拿不到 PCM 数据。
     context = new AudioContext({ sampleRate: SAMPLE_RATE })
+    if (context.state === 'suspended') {
+      void context.resume().catch(() => {})
+    }
+    stream = await navigator.mediaDevices.getUserMedia({
+      audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true },
+    })
     source = context.createMediaStreamSource(stream)
     processor = context.createScriptProcessor(BUFFER_SIZE, 1, 1)
     // 频谱分析用：串在录音链路中间（原样透传），WebKit 不会处理未连到输出的分析节点
@@ -78,7 +84,7 @@ export const startRecording = async (onLimit: () => void): Promise<Recording> =>
     analyser.connect(processor)
     // ScriptProcessorNode 只有连到输出才会持续回调；输出缓冲保持静音
     processor.connect(context.destination)
-    // 在 await getUserMedia 之后创建，iOS 上可能处于 suspended
+    // 授权弹窗后上下文可能再次被挂起；能够恢复就恢复。
     if (context.state === 'suspended') {
       void context.resume().catch(() => {})
     }

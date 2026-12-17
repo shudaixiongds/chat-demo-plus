@@ -165,12 +165,15 @@ export const en = {
   dragFileToUpload: 'Drop files here to upload',
   dragFileDesc: 'Up to {count} files, {size} MB each',
   voiceInput: 'Voice input',
+  voiceInputStarting: 'Opening microphone…',
   voiceInputTimer: 'Recording {seconds}s',
   voiceInputStop: 'Stop recording and transcribe',
   voiceInputCancel: 'Transcribing. Click to cancel',
   voiceInputPermissionDenied:
-    'Microphone access is blocked. Please allow it in your browser settings.',
+    'Microphone access is blocked. Please allow it in your system or browser settings.',
   voiceInputNoDevice: 'No microphone detected',
+  voiceInputMicUnavailable:
+    'The microphone could not be started. Check whether this app is allowed to use the microphone.',
   voiceInputTooLong: 'Recording is too long. Please shorten it and try again.',
   voiceInputFailed: 'Speech recognition failed. Please try again later.',
   voiceInputEmpty: 'No speech detected',

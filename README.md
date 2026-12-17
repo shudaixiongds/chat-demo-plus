@@ -24,6 +24,7 @@
 - **MCP 记忆（Ombre）**：设置 → 高级填 MCP 地址（streamable HTTP，末尾 /mcp；同一 WiFi 下可用 `http://电脑IP:8000/mcp`，或 https 隧道）与可选令牌，可测试连接；提问前自动用问题调 `breath` 检索，结果附在系统提示词后；回答后自动调 `hold` 写入（可分别开关）；连不上静默降级，不影响聊天；「这轮我看到了什么」预览也会显示实际检索到的记忆。不接 MCP 时完全是原来的聊法。想把 Ombre 放到云服务器/小主机：按 Ombre-Brain 官方 README 部署，HTTPS 反代后填 `https://域名/mcp`，公网务必加鉴权（见下方「可选：自建 Ombre 记忆服务」）
 - **这轮我看到了什么**：分支树面板底部预览下次发送给模型的上下文（系统提示词、历史消息、时间/位置快照、下一条提问），与实际发送用同一套转换规则
 - **朗读**：Android 系统 TTS（长文自动分段排队、可选已安装的 TTS 引擎、长文可读）、DeepSeek 在线语音（可切换）、自动朗读新回复开关（关闭 / 仅当前会话 / 所有会话）
+- **语音转文字（可选）**：默认关闭；在 设置 → 语音 开启后输入框才显示麦克风按钮。第一次点麦克风才会申请系统麦克风权限，录音发送到 DeepSeek ASR 接口转成文字；关闭时不会再请求或使用麦克风。启动时按钮会先转圈“正在打开麦克风…”，变成“录音中”后才开始计时，说完再点一次结束
 - **显示**：字号缩放（85%–130%，通过 WebView 的 setTextZoom）、夜间遮罩（0–90% 滑块，仅夜间模式生效）；APK 顶栏状态栏/底部导航栏跟随当前主题变色（跟随系统时用壳原生 uiMode 桥接）
 - **账户余额**：设置里查询余额，并设定「低于 ¥__ 提醒」阈值；低于提醒值时主界面提示一次（可叉掉），之后最后一条回答的小硬币变成一碗饭 🍚，余额回到提醒值以上恢复硬币
 - **名字与头像（可选）**：设置 → 通用可设「我 / 助手」的名字和头像，只改显示，不改系统提示词；都留空维持原样
@@ -42,7 +43,7 @@
 
 - 根目录：网页端源码（上游 chat-demo 的修改版）
 - `android/`：Android WebView 壳源码（`MainActivity.java`、`AndroidManifest.xml`、图标与打包脚本）
-  - 壳额外注入了两个 JS 桥：`window.AndroidTTS`（系统 `TextToSpeech`）和 `window.AndroidUI`（`setTextZoom`、`getSystemTheme` / `setSystemBars`、版本号、分块保存文件）
+  - 壳额外注入了两个 JS 桥：`window.AndroidTTS`（系统 `TextToSpeech`）和 `window.AndroidUI`（`setTextZoom`、`getSystemTheme` / `setSystemBars`、`setVoiceInputEnabled`、版本号、分块保存文件）
 - `release/`：作者签名的预构建 APK（不是官方发布）
 
 ## 构建
@@ -79,18 +80,18 @@ NODE_ENV=production pnpm exec rspack build -c rspack.config.ts
 
 ## 安全与验证
 
-- **权限**：APK 只申请 `android.permission.INTERNET`，没有存储、通讯录、位置、相机、麦克风等权限。
-- **联网**：聊天只连 `https://api.deepseek.com`（聊天、文件上传、余额、DeepSeek 在线语音）；另有一个「去充值」外链 `https://platform.deepseek.com/top_up`，只在你点击时用浏览器打开。没有统计、广告或第三方服务器。**如果你在 设置 → 高级 → MCP 记忆 里填了地址并启用**，App 才会直接连你填的 MCP 服务器（支持同一 WiFi 下的 `http://` 地址，所以 manifest 打开了 `usesCleartextTraffic`，WebView 也允许混合内容）；建议只在可信家庭 WiFi 下使用局域网明文地址，不要用公共网络。不启用 MCP 时不会发起任何额外连接。
+- **权限**：APK 的 manifest 声明 `INTERNET`，以及仅用于可选语音转文字的 `RECORD_AUDIO`（麦克风）和 `MODIFY_AUDIO_SETTINGS`（调整音频设置，部分设备的 WebView 录音需要）；没有存储、通讯录、位置、相机等权限。**语音转文字默认关闭**——关闭时 App 不会申请或使用麦克风；只有在 设置 → 语音 里开启并点击输入框的麦克风按钮后，才会弹出系统麦克风授权。授权后也可以在系统设置里随时收回。
+- **联网**：聊天只连 `https://api.deepseek.com`（聊天、文件上传、余额、DeepSeek 在线语音、语音转文字 ASR）；另有一个「去充值」外链 `https://platform.deepseek.com/top_up`，只在你点击时用浏览器打开。没有统计、广告或第三方服务器。**如果你在 设置 → 高级 → MCP 记忆 里填了地址并启用**，App 才会直接连你填的 MCP 服务器（支持同一 WiFi 下的 `http://` 地址，所以 manifest 打开了 `usesCleartextTraffic`，WebView 也允许混合内容）；建议只在可信家庭 WiFi 下使用局域网明文地址，不要用公共网络。不启用 MCP 时不会发起任何额外连接。
 - **数据**：对话与设置都存在手机本地（WebView 的 IndexedDB / localStorage），不会上传到除 DeepSeek API 以外的地方。
 
-当前发布版 **v4.8**（`release/ChatDemoPlus-v4.8.apk`，1,955,823 字节）：
+当前发布版 **v4.9.3**（`release/ChatDemoPlus-v4.9.3.apk`，1,959,919 字节）：
 
-- SHA-256：`590C07511068CA5CDF4499C6D05FD356C41DFA48F42EF8AE6D3732D5C30321EB`
+- SHA-256：`29DC56809576A10C7C3C5FC1ACA60009D80E2F65EE44E4376F0786143D816B23`
 - 签名证书 SHA-256：`d27b8b4e3f941253e4d77a233ffbea2e5a4a1d6ca997233ed9b3524b75036a5c`（自签，CN=chatdemo, O=local）
 - 正式版已关闭 WebView 调试（不调用 `WebView.setWebContentsDebuggingEnabled`）
 - 壳源码曾请 DeepSeek 官方 App 的 AI 阅读过，结论是行为克制、未发现后门；仅作参考，不是官方认证
 
-核对方法：下载后比对 SHA-256（Windows：`certutil -hashfile ChatDemoPlus-v4.8.apk SHA256`），或用 `apksigner verify --print-certs` 查看签名证书；也可以根据本仓库的源码和 `android/build.ps1` 自行构建（本项目没有 build.gradle，minSdk/target 写在 `android/AndroidManifest.xml`：minSdk 24、target 29，权限只有 INTERNET）。
+核对方法：下载后比对 SHA-256（Windows：`certutil -hashfile ChatDemoPlus-v4.9.3.apk SHA256`），或用 `apksigner verify --print-certs` 查看签名证书；也可以根据本仓库的源码和 `android/build.ps1` 自行构建（本项目没有 build.gradle，minSdk/target 写在 `android/AndroidManifest.xml`：minSdk 24、target 29；默认权限只申请 INTERNET；可选语音转文字使用 RECORD_AUDIO + MODIFY_AUDIO_SETTINGS，默认关闭，开启后才申请）。
 
 ### 发布签名与升级
 

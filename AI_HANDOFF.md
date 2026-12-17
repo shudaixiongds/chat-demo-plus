@@ -15,7 +15,7 @@
 如果 AI 能访问 GitHub，直接读仓库；如果不能，可让用户上传源码 ZIP，或按需让用户贴出下面这些文件：
 
 1. **Android 壳**：`android/AndroidManifest.xml`、`android/src/com/dshchat/demo/MainActivity.java`
-   - 只申请 `android.permission.INTERNET` 权限，没有存储、通讯录、位置、相机、麦克风等权限
+   - manifest 声明 `INTERNET`，以及仅用于可选语音转文字的 `RECORD_AUDIO`（麦克风）和 `MODIFY_AUDIO_SETTINGS`（部分设备 WebView 录音需要）；没有存储、通讯录、位置、相机等权限。语音转文字默认关闭，关闭时不会申请/使用麦克风；只有在 设置 → 语音 开启后点输入框麦克风才会弹系统授权
    - WebView 只加载本地 `assets`（`shouldInterceptRequest` 只处理 `appassets.androidplatform.net`），不加载远程网页
    - JS 桥只有两个：
      - `window.AndroidTTS`：`speak`、`stop`、`listEngines`、`setEngine`（系统 TTS）
@@ -24,7 +24,7 @@
    - `usesCleartextTraffic="true"` + WebView 允许混合内容，只为了用户手动填写的局域网 MCP 地址（例如 `http://电脑IP:8000/mcp`）；不启用 MCP 时不会连
    - 签名密钥和密码不在仓库里
 2. **Web 端**（仓库根目录 `src/`）
-   - 联网目标：`https://api.deepseek.com`（聊天、文件上传、余额、DeepSeek 在线语音）；`https://platform.deepseek.com/top_up` 只在用户点击时用浏览器打开
+   - 联网目标：`https://api.deepseek.com`（聊天、文件上传、余额、DeepSeek 在线语音、语音转文字 ASR）；`https://platform.deepseek.com/top_up` 只在用户点击时用浏览器打开
    - 只有在 设置 → 高级 → MCP 记忆 里填了地址并启用后，才会连用户自己的 MCP 服务器（支持 http 或 https）
    - 没有统计、广告或第三方服务器
    - 对话与设置存在本机 IndexedDB / localStorage；导出/备份只在用户操作时写文件

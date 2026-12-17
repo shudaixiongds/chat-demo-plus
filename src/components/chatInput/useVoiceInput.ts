@@ -5,7 +5,7 @@ import { startRecording, type Recording } from '../../services/speech/recorder.j
 import { useSettings } from '../../services/settings.js'
 import { showToast } from '../base/toastState.js'
 
-export type VoiceInputStatus = 'idle' | 'recording' | 'transcribing'
+export type VoiceInputStatus = 'idle' | 'starting' | 'recording' | 'transcribing'
 
 /**
  * 录音依赖 getUserMedia，只在安全上下文可用（HTTPS、localhost、file://）。
@@ -22,7 +22,7 @@ const describeRecordingError = (error: unknown): TranslationMessage => {
       return { key: 'voiceInputNoDevice' }
     }
   }
-  return { key: 'voiceInputFailed' }
+  return { key: 'voiceInputMicUnavailable' }
 }
 
 /**
@@ -104,12 +104,12 @@ export const useVoiceInput = (onText: (text: string) => void) => {
       await finish()
       return
     }
-    if (status === 'transcribing') {
+    if (status === 'starting' || status === 'transcribing') {
       cancel()
       return
     }
     const operation = ++operationRef.current
-    setStatus('recording')
+    setStatus('starting')
     try {
       const recording = await startRecording(() => {
         if (operationRef.current === operation) {
@@ -122,6 +122,8 @@ export const useVoiceInput = (onText: (text: string) => void) => {
         return
       }
       recordingRef.current = recording
+      // 麦克风真正打开并连通后才进入录音状态；此前显示“正在打开麦克风…”。
+      setStatus('recording')
     } catch (error) {
       if (operationRef.current === operation) {
         setStatus('idle')

@@ -55,6 +55,7 @@ import {
   setLocation,
   setThemePreference,
   setTtsVoice,
+  setVoiceInputEnabled,
   useSettings,
   type ThemePreference,
 } from '../../services/settings.js'
@@ -188,6 +189,7 @@ const SettingsContent = ({
                 </>
               ) : section === 'voice' ? (
                 <>
+                  <VoiceInputSetting />
                   <TtsVoiceSetting />
                   <TtsEngineSetting />
                   <SystemVoiceSetting />
@@ -648,6 +650,29 @@ const BalanceSetting = () => {
             刷新
           </Button>
         </div>
+      }
+    />
+  )
+}
+
+/** 语音转文字：默认关闭；关闭时不申请、不使用麦克风。 */
+const VoiceInputSetting = () => {
+  const enabled = useSettings((state) => state.voiceInputEnabled)
+  return (
+    <SettingCell
+      label="语音转文字（麦克风）"
+      description="默认关闭。关闭时不会申请或使用麦克风；开启后，第一次点输入框的麦克风才会弹系统授权，录音会发送到 DeepSeek 做语音转文字。"
+      status={null}
+      action={
+        <Select
+          ariaLabel="语音转文字"
+          value={enabled ? 'on' : 'off'}
+          options={[
+            { value: 'off', label: '关闭' },
+            { value: 'on', label: '开启' },
+          ]}
+          onChange={(value) => setVoiceInputEnabled(value === 'on')}
+        />
       }
     />
   )

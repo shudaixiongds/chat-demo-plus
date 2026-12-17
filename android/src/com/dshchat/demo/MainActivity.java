@@ -1,7 +1,9 @@
 package com.dshchat.demo;
 
+import android.Manifest;
 import android.app.Activity;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.content.res.Configuration;
 import android.graphics.Color;
 import android.net.Uri;
@@ -11,6 +13,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowManager;
+import android.webkit.PermissionRequest;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
@@ -31,9 +34,12 @@ public class MainActivity extends Activity {
     private static final String HOST = "appassets.androidplatform.net";
     private static final String START_URL = "https://" + HOST + "/index.html";
     private static final int FILE_CHOOSER = 1001;
+    private static final int AUDIO_PERMISSION_REQUEST = 1002;
 
     private WebView webView;
     private ValueCallback<Uri[]> filePathCallback;
+    private boolean voiceInputEnabled = false;
+    private PermissionRequest pendingAudioPermissionRequest = null;
     private TextToSpeech tts;
     private volatile boolean ttsReady = false;
     private String pendingTtsText = null;
@@ -132,6 +138,23 @@ public class MainActivity extends Activity {
                     return false;
                 }
             }
+
+            @Override
+            public void onPermissionRequest(final PermissionRequest request) {
+                runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        handleAudioPermissionRequest(request);
+                    }
+                });
+            }
+
+            @Override
+            public void onPermissionRequestCanceled(PermissionRequest request) {
+                if (pendingAudioPermissionRequest == request) {
+                    pendingAudioPermissionRequest = null;
+                }
+            }
         });
 
         webView.addJavascriptInterface(new TtsBridge(), "AndroidTTS");
@@ -194,6 +217,57 @@ public class MainActivity extends Activity {
         }
     }
 
+    /** 只给本站页面放行麦克风；语音输入设置关闭时绝不请求/授予。 */
+    private void handleAudioPermissionRequest(PermissionRequest request) {
+        if (request == null) {
+            return;
+        }
+        if (!voiceInputEnabled) {
+            denyPermissionRequest(request);
+            return;
+        }
+        Uri origin = request.getOrigin();
+        if (origin == null || !HOST.equals(origin.getHost())) {
+            denyPermissionRequest(request);
+            return;
+        }
+        boolean wantsAudio = false;
+        String[] resources = request.getResources();
+        if (resources != null) {
+            for (String resource : resources) {
+                if (PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(resource)) {
+                    wantsAudio = true;
+                    break;
+                }
+            }
+        }
+        if (!wantsAudio) {
+            denyPermissionRequest(request);
+            return;
+        }
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO)
+                == PackageManager.PERMISSION_GRANTED) {
+            try {
+                request.grant(new String[]{PermissionRequest.RESOURCE_AUDIO_CAPTURE});
+            } catch (Exception ignored) {
+            }
+            return;
+        }
+        if (pendingAudioPermissionRequest != null) {
+            denyPermissionRequest(pendingAudioPermissionRequest);
+        }
+        pendingAudioPermissionRequest = request;
+        requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO},
+                AUDIO_PERMISSION_REQUEST);
+    }
+
+    private void denyPermissionRequest(PermissionRequest request) {
+        try {
+            request.deny();
+        } catch (Exception ignored) {
+        }
+    }
+
     @Override
     public void onConfigurationChanged(Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
@@ -220,6 +294,29 @@ public class MainActivity extends Activity {
             return;
         }
         super.onActivityResult(requestCode, resultCode, data);
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions,
+                                           int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode != AUDIO_PERMISSION_REQUEST) {
+            return;
+        }
+        PermissionRequest pending = pendingAudioPermissionRequest;
+        pendingAudioPermissionRequest = null;
+        if (pending == null) {
+            return;
+        }
+        if (voiceInputEnabled && grantResults.length > 0
+                && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
+            try {
+                pending.grant(new String[]{PermissionRequest.RESOURCE_AUDIO_CAPTURE});
+            } catch (Exception ignored) {
+            }
+        } else {
+            denyPermissionRequest(pending);
+        }
     }
 
     @Override
@@ -442,6 +539,20 @@ public class MainActivity extends Activity {
     }
 
     public class UiBridge {
+        @JavascriptInterface
+        public void setVoiceInputEnabled(final boolean enabled) {
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    voiceInputEnabled = enabled;
+                    if (!enabled && pendingAudioPermissionRequest != null) {
+                        denyPermissionRequest(pendingAudioPermissionRequest);
+                        pendingAudioPermissionRequest = null;
+                    }
+                }
+            });
+        }
+
         @JavascriptInterface
         public String getSystemTheme() {
             return isSystemDark() ? "dark" : "light";
