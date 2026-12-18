@@ -15,6 +15,7 @@
 - **分支**：编辑提问会生成新版本（原回答保留）、重新生成、版本切换，以及**分支树面板**（高亮当前分支，点任意节点切换）
 - **删除单轮 / 回收站**：把某轮「提问 + 回答」从当前分支移除，后面的轮次自动接上；被删内容保留为旁支并进回收站（分支树面板里），可任选位置恢复（原位有标记）或移出回收站（不再可恢复）
 - **编辑回答**：直接改 AI 回答的**正文**和**思考**（不重新请求模型）
+- **弹窗与返回**：所有弹窗右上角有关闭 X；内容太长时标题栏/底部固定，内容区独立滚动；Android 返回键/返回手势先关最上层弹窗，再关分支树/回收站/预览/搜索/手机侧栏，无可关闭层才退出（不需要额外权限）
 - **提问两种编辑**：「发送」= 改完重新生成分支；「确定」= 只改提问内容，不重新生成
 - **搜索**：本对话搜索（顶栏图标）与全局搜索（侧栏，跨所有会话、所有分支），结果带时间并按时间倒序
 - **收藏**：跨会话收藏任意消息，并能定位到任意分支
@@ -31,6 +32,7 @@
 - **系统提示词（高级）**：默认使用官方原句，可在设置里自定义；修改可能影响回答风味，可一键恢复官方原句
 - **导出 / 迁移当前对话**：勾选轮次导出 Markdown、导出 DeepSeek 官方格式 ZIP（可导入本 App / RikkaHub / 官方 chat-demo）、把所选轮次复制成新对话（原对话不动），或把含全部分支的对话导出为 Markdown / JSON
 - **本地自动备份**：按天自动把整库（DeepSeek 导出 ZIP）存在应用自己的备份区，可设保留份数；支持立即备份、导出、恢复；设置也可单独导出/导入
+- **设置备份（JSON）**：只接受本机设置 JSON（不含 API key 与对话）；聊天记录 ZIP 请走「导入历史对话」，误选时会明确提示
 - **导入历史对话**：支持 DeepSeek 导出的 ZIP，可选「仅添加（存副本）」「仅添加（跳过重复）」或「覆盖全部」
 - **大对话性能**：一个会话默认只渲染最近 40 条消息（顶部可点「显示更早的 N 条消息」加载更多）；搜索、收藏、分支树定位到旧消息时会按需自动补载；超过 300 条消息的会话，分支树只列「有多个版本的分支点」（不再递归渲染几千个节点），普通消息用搜索/收藏定位；分支树/这轮我看到了什么/压缩上下文/回收站/搜索/收藏面板右侧都有可拖动的滚动条，长内容可直接拖到底
 - **阅读辅助**：消息区左侧四个跳转按钮（上一轮 / 下一轮 / 回顶部 / 回底部）和右侧可拖动的整体滚动条，都是滑动时出现
@@ -84,14 +86,14 @@ NODE_ENV=production pnpm exec rspack build -c rspack.config.ts
 - **联网**：聊天只连 `https://api.deepseek.com`（聊天、文件上传、余额、DeepSeek 在线语音、语音转文字 ASR）；另有一个「去充值」外链 `https://platform.deepseek.com/top_up`，只在你点击时用浏览器打开。没有统计、广告或第三方服务器。**如果你在 设置 → 高级 → MCP 记忆 里填了地址并启用**，App 才会直接连你填的 MCP 服务器（支持同一 WiFi 下的 `http://` 地址，所以 manifest 打开了 `usesCleartextTraffic`，WebView 也允许混合内容）；建议只在可信家庭 WiFi 下使用局域网明文地址，不要用公共网络。不启用 MCP 时不会发起任何额外连接。
 - **数据**：对话与设置都存在手机本地（WebView 的 IndexedDB / localStorage），不会上传到除 DeepSeek API 以外的地方。
 
-当前发布版 **v4.9.3**（`release/ChatDemoPlus-v4.9.3.apk`，1,959,919 字节）：
+当前发布版 **v4.9.4**（`release/ChatDemoPlus-v4.9.4.apk`，1,959,919 字节）：
 
-- SHA-256：`29DC56809576A10C7C3C5FC1ACA60009D80E2F65EE44E4376F0786143D816B23`
+- SHA-256：`D2B346CC84E1CAC373615121C4D0F12AEC4C79F2518E3F5B5241E20CAB400984`
 - 签名证书 SHA-256：`d27b8b4e3f941253e4d77a233ffbea2e5a4a1d6ca997233ed9b3524b75036a5c`（自签，CN=chatdemo, O=local）
 - 正式版已关闭 WebView 调试（不调用 `WebView.setWebContentsDebuggingEnabled`）
 - 壳源码曾请 DeepSeek 官方 App 的 AI 阅读过，结论是行为克制、未发现后门；仅作参考，不是官方认证
 
-核对方法：下载后比对 SHA-256（Windows：`certutil -hashfile ChatDemoPlus-v4.9.3.apk SHA256`），或用 `apksigner verify --print-certs` 查看签名证书；也可以根据本仓库的源码和 `android/build.ps1` 自行构建（本项目没有 build.gradle，minSdk/target 写在 `android/AndroidManifest.xml`：minSdk 24、target 29；默认权限只申请 INTERNET；可选语音转文字使用 RECORD_AUDIO + MODIFY_AUDIO_SETTINGS，默认关闭，开启后才申请）。
+核对方法：下载后比对 SHA-256（Windows：`certutil -hashfile ChatDemoPlus-v4.9.4.apk SHA256`），或用 `apksigner verify --print-certs` 查看签名证书；也可以根据本仓库的源码和 `android/build.ps1` 自行构建（本项目没有 build.gradle，minSdk/target 写在 `android/AndroidManifest.xml`：minSdk 24、target 29；默认权限只申请 INTERNET；可选语音转文字使用 RECORD_AUDIO + MODIFY_AUDIO_SETTINGS，默认关闭，开启后才申请）。
 
 ### 发布签名与升级
 

@@ -21,6 +21,7 @@
      - `window.AndroidTTS`：`speak`、`stop`、`listEngines`、`setEngine`（系统 TTS）
      - `window.AndroidUI`：`setTextZoom`、`getVersion`、`beginFile`、`writeChunk`、`endFile`、`abortFile`（只在用户主动导出文件时写文件）
    - 正式版不调用 `WebView.setWebContentsDebuggingEnabled`
+   - Android 返回键/返回手势先调用页面的 `window.__dshHandleBack()` 关闭最上层弹窗/面板/搜索/手机侧栏；没有可关闭层才走 WebView 历史或退出。不需要新增权限
    - `usesCleartextTraffic="true"` + WebView 允许混合内容，只为了用户手动填写的局域网 MCP 地址（例如 `http://电脑IP:8000/mcp`）；不启用 MCP 时不会连
    - 签名密钥和密码不在仓库里
 2. **Web 端**（仓库根目录 `src/`）

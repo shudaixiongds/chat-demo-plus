@@ -14,7 +14,7 @@ export const Modal = ({
   title,
   children,
   footer,
-  closable = false,
+  closable = true,
   className,
   mainClassName,
   onClose,

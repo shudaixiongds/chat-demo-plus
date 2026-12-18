@@ -11,7 +11,7 @@ import {
   useChatStore,
 } from '../services/chat/store.js'
 import { SearchPanel } from '../components/search/SearchPanel.js'
-import { closeSearchPanel } from '../components/search/searchPanelState.js'
+import { closeSearchPanel, useSearchPanel } from '../components/search/searchPanelState.js'
 import { SessionView } from '../components/session/SessionView.js'
 import { MobileHeader } from '../components/session/MobileHeader.js'
 import { Welcome } from '../components/session/Welcome.js'
@@ -39,7 +39,7 @@ import { rememberRound } from '../services/chat/mcp.js'
 import { ContextNotice } from '../components/session/ContextNotice.js'
 import { ExtrasOverlays } from '../components/session/ExtrasOverlays.js'
 import { CollapsedSider } from '../components/sider/CollapsedSider.js'
-import { closeMobileSider } from '../components/sider/mobileSiderState.js'
+import { closeMobileSider, useMobileSider } from '../components/sider/mobileSiderState.js'
 import { MobileSider, Sider } from '../components/sider/Sider.js'
 import styles from './App.module.css'
 
@@ -71,6 +71,35 @@ export const App = () => {
   const voiceInputEnabled = useSettings((state) => state.voiceInputEnabled)
 
   usePreventPageScroll(isMobile)
+
+  // Android 系统返回键/返回手势：先关最上层弹窗、面板或抽屉；都没有时才交回 Android 退出。
+  // 不需要任何新权限，使用的是系统已有的 back 事件。
+  useEffect(() => {
+    const handleBack = () => {
+      if (document.querySelector('[role="dialog"][aria-modal="true"]')) {
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+        return true
+      }
+      if (useExtras.getState().panel) {
+        useExtras.getState().openPanel(null)
+        return true
+      }
+      if (useSearchPanel.getState().entry) {
+        closeSearchPanel()
+        return true
+      }
+      if (useMobileSider.getState().open) {
+        closeMobileSider()
+        return true
+      }
+      return false
+    }
+    const bridge = window as unknown as { __dshHandleBack?: () => boolean }
+    bridge.__dshHandleBack = handleBack
+    return () => {
+      delete bridge.__dshHandleBack
+    }
+  }, [])
 
   useEffect(() => {
     applyZoom(useDisplay.getState().zoom)

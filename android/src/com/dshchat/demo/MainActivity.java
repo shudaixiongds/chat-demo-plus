@@ -321,11 +321,26 @@ public class MainActivity extends Activity {
 
     @Override
     public void onBackPressed() {
-        if (webView != null && webView.canGoBack()) {
-            webView.goBack();
-        } else {
+        if (webView == null) {
             super.onBackPressed();
+            return;
         }
+        // 先让页面关闭最上层的弹窗/面板/抽屉；没关掉才走 WebView 历史或退出。
+        webView.evaluateJavascript(
+            "(function(){try{return !!(window.__dshHandleBack && window.__dshHandleBack());}catch(e){return false;}})()",
+            new ValueCallback<String>() {
+                @Override
+                public void onReceiveValue(String value) {
+                    if ("true".equals(value)) {
+                        return;
+                    }
+                    if (webView != null && webView.canGoBack()) {
+                        webView.goBack();
+                    } else {
+                        MainActivity.this.finish();
+                    }
+                }
+            });
     }
 
     public class TtsBridge {

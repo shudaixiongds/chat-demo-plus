@@ -1104,8 +1104,8 @@ const SettingsBackupSetting = ({ disabled }: { disabled: boolean }) => {
   const inputRef = useRef<HTMLInputElement>(null)
   return (
     <SettingCell
-      label="设置备份"
-      description="导出/导入本机设置（主题、字号、朗读、余额提醒等；不含 API key 与对话）"
+      label="设置备份（JSON）"
+      description="导出/导入本机设置（主题、字号、朗读、余额提醒等；不含 API key 与对话）。只接受这里导出的 JSON；聊天记录 ZIP 请用上方「导入历史对话」。"
       status={null}
       action={
         <>
@@ -1145,6 +1145,16 @@ const SettingsBackupSetting = ({ disabled }: { disabled: boolean }) => {
                 return
               }
               try {
+                const head = new Uint8Array(await file.slice(0, 4).arrayBuffer())
+                const isZip =
+                  head.length >= 3 &&
+                  head[0] === 0x50 &&
+                  head[1] === 0x4b &&
+                  (head[2] === 3 || head[2] === 5 || head[2] === 7)
+                if (isZip) {
+                  showToast('这是聊天记录 ZIP，不是设置备份。请用上方「导入历史对话」上传；「导入设置」只认设置 JSON。')
+                  return
+                }
                 const parsed: unknown = JSON.parse(await file.text())
                 if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
                   throw new Error('bad settings file')
@@ -1167,7 +1177,7 @@ const SettingsBackupSetting = ({ disabled }: { disabled: boolean }) => {
                 }
                 location.reload()
               } catch {
-                showToast({ key: 'historyImportFailed', type: 'error' })
+                showToast('设置文件无法识别，请选择由上方「导出设置」生成的 JSON 文件。')
               }
             }}
           />
