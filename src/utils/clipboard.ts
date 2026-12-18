@@ -19,10 +19,21 @@ export const copyText = async (text: string): Promise<boolean> => {
     textarea.focus({ preventScroll: true })
     textarea.select()
     textarea.setSelectionRange(0, textarea.value.length)
-    return document.execCommand('copy')
+    if (document.execCommand('copy')) {
+      return true
+    }
   } catch {
-    return false
+    // 继续尝试原生剪贴板桥。
   } finally {
     textarea.remove()
+  }
+
+  try {
+    const bridge = (
+      window as unknown as { AndroidUI?: { copyText?: (value: string) => boolean } }
+    ).AndroidUI
+    return !!bridge?.copyText && bridge.copyText(text)
+  } catch {
+    return false
   }
 }

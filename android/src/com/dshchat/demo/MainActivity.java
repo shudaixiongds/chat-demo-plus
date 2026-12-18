@@ -2,6 +2,8 @@ package com.dshchat.demo;
 
 import android.Manifest;
 import android.app.Activity;
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.content.res.Configuration;
@@ -605,6 +607,60 @@ public class MainActivity extends Activity {
             } catch (Exception e) {
                 return "";
             }
+        }
+
+        @JavascriptInterface
+        public boolean copyText(final String text) {
+            if (text == null) {
+                return false;
+            }
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        ClipboardManager manager =
+                                (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+                        if (manager != null) {
+                            manager.setPrimaryClip(ClipData.newPlainText("chat-demo-text", text));
+                        }
+                    } catch (Exception ignored) {
+                    }
+                }
+            });
+            return true;
+        }
+
+        @JavascriptInterface
+        public boolean shareText(final String text) {
+            if (text == null || text.isEmpty()) {
+                return false;
+            }
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        Intent send = new Intent(Intent.ACTION_SEND);
+                        send.setType("text/plain");
+                        send.putExtra(Intent.EXTRA_TEXT, text);
+                        startActivity(Intent.createChooser(send, "分享文本"));
+                    } catch (Exception e) {
+                        try {
+                            ClipboardManager manager =
+                                    (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+                            if (manager != null) {
+                                manager.setPrimaryClip(
+                                        ClipData.newPlainText("chat-demo-text", text));
+                            }
+                        } catch (Exception ignored) {
+                        }
+                        android.widget.Toast.makeText(
+                                MainActivity.this,
+                                "没有可用的分享目标，已复制文本",
+                                android.widget.Toast.LENGTH_SHORT).show();
+                    }
+                }
+            });
+            return true;
         }
 
         @JavascriptInterface

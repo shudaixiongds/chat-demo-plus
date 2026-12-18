@@ -23,7 +23,7 @@ import {
 } from './drafts.js'
 import { createLatestReminder } from './latestReminder.js'
 import { retrieveMemories } from './mcp.js'
-import { manualRounds } from './manualSession.js'
+import { MANUAL_TITLE, MANUAL_VERSION, manualRounds } from './manualSession.js'
 import { readSystemPrompt } from './systemPrompt.js'
 import {
   applyEvent,
@@ -45,6 +45,31 @@ import {
 
 /** deepseek-flash 同时支持深度思考与图片输入 */
 export const MODEL: ChatModel = 'deepseek-flash'
+
+// 用内部前缀，避免“设置备份”把设备相关的说明书会话 id/版本带到另一台设备。
+const MANUAL_ID_KEY = 'chat-demo-internal:manual-id'
+const MANUAL_VERSION_KEY = 'chat-demo-internal:manual-version'
+const MANUAL_SEEDED_KEY = 'chat-demo-internal:manual-seeded'
+
+const readManualState = (key: string): string | null => {
+  try {
+    return localStorage.getItem(key)
+  } catch {
+    return null
+  }
+}
+
+const writeManualState = (key: string, value: string | null) => {
+  try {
+    if (value === null) {
+      localStorage.removeItem(key)
+    } else {
+      localStorage.setItem(key, value)
+    }
+  } catch {
+    /* 存储不可用时只影响本次自动自带/刷新。 */
+  }
+}
 
 /** 保留最近打开的详情；当前会话、生成中及尚未成功保存的会话不淘汰。 */
 const SESSION_CACHE_LIMIT = 5
@@ -1551,19 +1576,17 @@ export const duplicateRoundsAsSession = (sessionId: string, userIds: string[]): 
   return id
 }
 
-/** 生成并打开内置的「使用说明对话」（不覆盖任何现有会话），返回新会话 id。 */
-export const openManualSession = (): string | null => {
-  if (get().importingHistory) {
-    return null
-  }
+const buildManualMessages = (): Message[] => {
   const base = Date.now() - manualRounds.length * 60000
   const messages: Message[] = []
   manualRounds.forEach((round, index) => {
     const answeredAt = base + index * 60000
+    const question = round.updated ? '🆕 本次更新｜' + round.question : round.question
+    const answer = round.updated ? '> 🆕 **本次更新**\n\n' + round.answer : round.answer
     messages.push({
       id: createId(),
       role: 'user',
-      content: round.question,
+      content: question,
       files: [],
       createdAt: answeredAt,
       parentId: null,
@@ -1578,12 +1601,12 @@ export const openManualSession = (): string | null => {
       search: false,
       prefix: false,
       status: 'done',
-      blocks: [{ type: 'text', text: round.answer }],
+      blocks: [{ type: 'text', text: answer }],
       usage: {
         input_tokens: 36 + index * 4,
         cache_creation_input_tokens: 0,
         cache_read_input_tokens: 0,
-        output_tokens: Math.max(30, Math.round(round.answer.length / 1.6)),
+        output_tokens: Math.max(30, Math.round(answer.length / 1.6)),
       },
       parentId: null,
       selectedChildId: undefined,
@@ -1593,11 +1616,17 @@ export const openManualSession = (): string | null => {
     messages[i].parentId = i === 0 ? null : messages[i - 1].id
     messages[i].selectedChildId = i + 1 < messages.length ? messages[i + 1].id : undefined
   }
+  return messages
+}
+
+const createManualSession = (activate: boolean): string => {
+  const messages = buildManualMessages()
+  const base = Date.now() - manualRounds.length * 60000
   const id = createId()
   const now = Date.now()
   const session: Session = {
     id,
-    title: '📖 Chat Demo Plus 使用说明',
+    title: MANUAL_TITLE,
     createdAt: base,
     updatedAt: now,
     messages,
@@ -1607,10 +1636,123 @@ export const openManualSession = (): string | null => {
   set((state) => ({
     sessions: sortSessions([toSessionSummary(session), ...state.sessions]),
     sessionCache: { ...state.sessionCache, [id]: session },
-    activeId: id,
+    activeId: activate ? id : state.activeId,
   }))
   persist(id)
+  writeManualState(MANUAL_ID_KEY, id)
+  writeManualState(MANUAL_SEEDED_KEY, '1')
+  writeManualState(MANUAL_VERSION_KEY, MANUAL_VERSION)
   return id
+}
+
+const loadManualSession = async (id: string): Promise<Session | null> => {
+  if (!get().sessions.some((session) => session.id === id)) {
+    return null
+  }
+  if (!getSession(id)) {
+    await ensureSessionLoaded(id)
+  }
+  return getSession(id) ?? null
+}
+
+const refreshManualSession = async (id: string, activate: boolean): Promise<boolean> => {
+  const current = await loadManualSession(id)
+  if (!current) {
+    return false
+  }
+  const messages = buildManualMessages()
+  const now = Date.now()
+  const session: Session = {
+    ...current,
+    title: MANUAL_TITLE,
+    updatedAt: now,
+    messages,
+    rootMessageId: messages[0].id,
+  }
+  touchSession(id)
+  set((state) => ({
+    sessions: sortSessions(
+      state.sessions.map((summary) =>
+        summary.id === id ? toSessionSummary(session) : summary
+      )
+    ),
+    sessionCache: { ...state.sessionCache, [id]: session },
+    activeId: activate ? id : state.activeId,
+  }))
+  persist(id)
+  return true
+}
+
+let manualEnsureTask: Promise<string | null> | undefined
+
+/**
+ * 首次安装/升级后自带一条使用说明；用户删了就不再自动重建。
+ * 说明书内容版本变化时，刷新已有那条说明（仅此内置会话，不影响普通对话）。
+ */
+export const ensureManualSession = (): Promise<string | null> => {
+  if (manualEnsureTask) {
+    return manualEnsureTask
+  }
+  manualEnsureTask = (async () => {
+    if (get().importingHistory) {
+      return null
+    }
+    const seeded = readManualState(MANUAL_SEEDED_KEY) === '1'
+    if (!seeded) {
+      const existing = get().sessions.find((session) => session.title === MANUAL_TITLE)
+      if (existing) {
+        writeManualState(MANUAL_ID_KEY, existing.id)
+        writeManualState(MANUAL_SEEDED_KEY, '1')
+        if (readManualState(MANUAL_VERSION_KEY) !== MANUAL_VERSION) {
+          if (await refreshManualSession(existing.id, false)) {
+            writeManualState(MANUAL_VERSION_KEY, MANUAL_VERSION)
+          }
+        } else {
+          writeManualState(MANUAL_VERSION_KEY, MANUAL_VERSION)
+        }
+        return existing.id
+      }
+      return createManualSession(get().sessions.length === 0)
+    }
+    const id = readManualState(MANUAL_ID_KEY)
+    if (!id || !get().sessions.some((session) => session.id === id)) {
+      return null
+    }
+    if (readManualState(MANUAL_VERSION_KEY) === MANUAL_VERSION) {
+      return id
+    }
+    if (await refreshManualSession(id, false)) {
+      writeManualState(MANUAL_VERSION_KEY, MANUAL_VERSION)
+    }
+    return id
+  })().finally(() => {
+    manualEnsureTask = undefined
+  })
+  return manualEnsureTask
+}
+
+/** 打开（或重新载入）内置使用说明；已有说明会更新到当前版本，删了会重新生成。 */
+export const openManualSession = async (): Promise<string | null> => {
+  if (get().importingHistory) {
+    return null
+  }
+  const storedId = readManualState(MANUAL_ID_KEY)
+  const existing =
+    (storedId && get().sessions.find((session) => session.id === storedId)) ||
+    get().sessions.find((session) => session.title === MANUAL_TITLE)
+  if (existing) {
+    writeManualState(MANUAL_ID_KEY, existing.id)
+    writeManualState(MANUAL_SEEDED_KEY, '1')
+    if (readManualState(MANUAL_VERSION_KEY) !== MANUAL_VERSION) {
+      if (await refreshManualSession(existing.id, true)) {
+        writeManualState(MANUAL_VERSION_KEY, MANUAL_VERSION)
+      }
+    } else {
+      selectSession(existing.id)
+    }
+    return existing.id
+  }
+  return createManualSession(true)
 }
 
 /**

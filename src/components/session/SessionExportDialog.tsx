@@ -5,6 +5,8 @@ import { duplicateRoundsAsSession } from '../../services/chat/store.js'
 import { getVisibleMessages } from '../../services/chat/branches.js'
 import { messageTextOf } from '../../services/chat/extras.js'
 import { saveFile } from '../../services/download.js'
+import { shareText } from '../../utils/share.js'
+import { showToast } from '../base/toastState.js'
 import { createId } from '../../utils/id.js'
 import type { Message, Session } from '../../services/chat/types.js'
 import styles from './SessionExportDialog.module.css'
@@ -51,6 +53,35 @@ const buildSelectedMarkdown = (session: Session, selected: Set<string>): string 
       messageTextOf(user) || '（图片/附件）',
       '',
       '**AI：**',
+      '',
+      messageTextOf(reply) || '（无文字内容）',
+      ''
+    )
+    i += 1
+  }
+  return lines.join('\n')
+}
+
+/** 把选中的轮次拼成可直接交给系统分享的纯文本，不生成链接。 */
+const buildSelectedPlainText = (session: Session, selected: Set<string>): string => {
+  const path = getVisibleMessages(session)
+  const lines: string[] = [session.title || '未命名对话', '']
+  let index = 0
+  for (let i = 0; i + 1 < path.length; i += 1) {
+    const user = path[i]
+    const reply = path[i + 1]
+    if (user.role !== 'user' || reply?.role !== 'assistant' || !selected.has(user.id)) {
+      continue
+    }
+    index += 1
+    lines.push(
+      '第 ' + index + ' 轮',
+      '',
+      '我：',
+      '',
+      messageTextOf(user) || '（图片/附件）',
+      '',
+      'AI：',
       '',
       messageTextOf(reply) || '（无文字内容）',
       ''
@@ -190,6 +221,22 @@ export const SessionExportDialog = ({
       setBusy(false)
     }
   }
+  const shareSelected = async () => {
+    if (selected.size === 0) {
+      return
+    }
+    setBusy(true)
+    try {
+      const result = await shareText(buildSelectedPlainText(session, selected))
+      if (result === 'copied') {
+        showToast('当前环境不支持直接分享，已复制选中文本')
+      } else if (result === 'failed') {
+        showToast('分享失败，请复制后手动发送')
+      }
+    } finally {
+      setBusy(false)
+    }
+  }
   const exportAllMarkdown = async () => {
     setBusy(true)
     try {
@@ -257,6 +304,14 @@ export const SessionExportDialog = ({
           <Button
             size="m"
             variant="outlined"
+            disabled={selected.size === 0 || busy}
+            onClick={() => void shareSelected()}
+          >
+            分享所选（纯文本）
+          </Button>
+          <Button
+            size="m"
+            variant="outlined"
             disabled={busy}
             onClick={() => void exportAllMarkdown()}
           >
@@ -275,14 +330,6 @@ export const SessionExportDialog = ({
     >
       <div className={styles.hint}>
         当前分支共 {rounds.length} 轮问答；勾选要带走的轮次。「新建对话」会把这些轮次复制成一个新会话，原对话不动。
-      </div>
-      <div className={styles.note}>
-        <b>格式怎么选：</b>
-        <br />· <b>ZIP（DeepSeek 官方格式）</b>：能导入本 App（导入历史选「仅添加」）、RikkaHub、官方
-        chat-demo；全部对话的 ZIP 在 设置 → 数据管理 → 导出所有历史对话。
-        <br />· <b>Markdown</b>：给人读、贴笔记、发给别人，不能导回任何 App。
-        <br />· <b>JSON</b>：本 App 的完整原始结构（含分支/思考），用于备份或程序处理，不是 DeepSeek
-        导入格式。
       </div>
       <div className={styles.toolbar}>
         <Button
@@ -321,6 +368,15 @@ export const SessionExportDialog = ({
             </label>
           ))
         )}
+      </div>
+      <div className={styles.note}>
+        <b>格式怎么选：</b>
+        <br />· <b>ZIP（DeepSeek 官方格式）</b>：能导入本 App（导入历史选「仅添加」）、RikkaHub、官方
+        chat-demo；全部对话的 ZIP 在 设置 → 数据管理 → 导出所有历史对话。
+        <br />· <b>Markdown</b>：给人读、贴笔记、发给别人，不能导回任何 App。
+        <br />· <b>JSON</b>：本 App 的完整原始结构（含分支/思考），用于备份或程序处理，不是 DeepSeek
+        导入格式。
+        <br />· <b>分享所选（纯文本）</b>：只交给系统分享，不生成链接。
       </div>
     </Modal>
   )

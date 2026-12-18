@@ -5,6 +5,7 @@ import { useSettings } from '../services/settings.js'
 import { useIsMobile, useMobileViewport, usePreventPageScroll } from './viewport.js'
 import {
   bindChatPersistence,
+  ensureManualSession,
   initChat,
   retrySaveSessions,
   selectSession,
@@ -38,6 +39,7 @@ import { maybeAutoCompress } from '../services/chat/autoCompress.js'
 import { rememberRound } from '../services/chat/mcp.js'
 import { ContextNotice } from '../components/session/ContextNotice.js'
 import { ExtrasOverlays } from '../components/session/ExtrasOverlays.js'
+import { TextSelectionDialog } from '../components/messages/TextSelectionDialog.js'
 import { CollapsedSider } from '../components/sider/CollapsedSider.js'
 import { closeMobileSider, useMobileSider } from '../components/sider/mobileSiderState.js'
 import { MobileSider, Sider } from '../components/sider/Sider.js'
@@ -266,7 +268,7 @@ export const App = () => {
   useEffect(closeMobileSider, [activeId, isMobile])
 
   useEffect(() => {
-    void initChat()
+    void initChat().then(() => ensureManualSession())
     // 首次打开先在设置里输入 API Key
     ensureApiKey()
   }, [])
@@ -308,7 +310,7 @@ export const App = () => {
                       size="m"
                       onClick={() => {
                         if (!ready) {
-                          void initChat()
+                          void initChat().then(() => ensureManualSession())
                         } else if (activeId !== null) {
                           selectSession(activeId)
                         }
@@ -333,6 +335,7 @@ export const App = () => {
         <SearchPanel />
       </div>
       <SettingsDialog />
+      <TextSelectionDialog />
       <Toast />
       <ExtrasOverlays />
       {theme === 'dark' && dim > 0 ? (

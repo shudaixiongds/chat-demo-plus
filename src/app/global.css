@@ -26,6 +26,17 @@ body {
 
   --scroll-color: rgba(0, 0, 0, 0.08);
   --scroll-color-hover: rgba(0, 0, 0, 0.15);
+
+  /* 顶栏、余额条、状态提示等外层 UI 不参与拖选；消息正文和输入框单独恢复可选。 */
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+input,
+textarea,
+[contenteditable='true'] {
+  -webkit-user-select: text;
+  user-select: text;
 }
 
 body.dark {

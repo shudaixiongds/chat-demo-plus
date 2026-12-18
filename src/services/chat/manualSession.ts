@@ -1,5 +1,10 @@
 /** 「使用说明对话」的内置内容：每个问题对应一个功能/痛点，方便截图或直接给别人看。 */
-export type ManualRound = { question: string; answer: string }
+export type ManualRound = { question: string; answer: string; updated?: boolean }
+
+export const MANUAL_TITLE = '📖 Chat Demo Plus 使用说明'
+
+/** 说明书内容版本；每次更新说明书时递增，用来刷新已自带的说明会话。 */
+export const MANUAL_VERSION = '2026-12-18.2'
 
 export const manualRounds: ManualRound[] = [
   {
@@ -81,5 +86,23 @@ export const manualRounds: ManualRound[] = [
     question: '怎么安装？需要更新吗？',
     answer:
       '下载 Releases 页最新的 ChatDemoPlus-vX.Y.apk（仓库 release/ 目录里也有）→ 允许安装未知应用 → 安装（Android 7.0+）。自签证书会提示「未知开发者」，同签名的新版可以直接覆盖安装，数据保留。\n\n不会自动更新；设置 → 关于 里能看到当前版本号，当前发布版以 README 为准。',
+  },
+  {
+    question: '为什么打开就有一条使用说明？',
+    answer:
+      '安装 / 升级后会自带一条「📖 Chat Demo Plus 使用说明」，不用去设置里找。\n\n说明书内容更新时会自动刷新这条（最新改动带 **🆕 本次更新**）；普通对话不会被覆盖。如果删了这条说明，后续启动不会自动塞回来；以后想重新载入，去 **设置 → 高级 → 使用说明对话**。',
+    updated: true,
+  },
+  {
+    question: '怎么只复制或分享一段文字？',
+    answer:
+      '每条消息下面的复制键有两种用法：\n\n- **点一下**：复制整条\n- **长按约半秒**：打开「选择文本」层；点一下选起点，再点一下选终点，高亮后可以复制或分享，也可以直接全选\n\n选择层只显示这一条消息的正文，不会把余额、顶栏、思考、系统提示词或记忆带进去。\n\n设置 → 通用 →「长按复制键选择文本」可以关闭（默认开启）；关闭后长按无动作，点按复制整条不变。',
+    updated: true,
+  },
+  {
+    question: '怎么把一段对话分享给别人？',
+    answer:
+      '设置 → 数据管理 → **导出 / 迁移当前对话** → 勾选轮次 → **分享所选（纯文本）**。\n\n- 只分享当前分支选中的轮次（标题 + 我/AI 正文），走系统分享面板，不生成链接、不上传\n- 不含思考、系统提示词、MCP 记忆和附件原文件\n- 超过 10 万字会改为复制并提示；要保留全部分支，请用 Markdown / JSON 导出\n\n这不是官方那种链接分享；App 没有服务器，做的是纯文本分享。',
+    updated: true,
   },
 ]

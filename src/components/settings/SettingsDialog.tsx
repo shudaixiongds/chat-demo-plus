@@ -53,6 +53,7 @@ import {
   isChineseBrowser,
   setLocale,
   setLocation,
+  setLongPressSelect,
   setThemePreference,
   setTtsVoice,
   setVoiceInputEnabled,
@@ -182,6 +183,7 @@ const SettingsContent = ({
                 <>
                   <ThemeSetting />
                   <DisplaySetting />
+                  <TextSelectionSetting />
                   <PersonaSetting />
                   <LocaleSetting />
                   <BalanceSetting />
@@ -650,6 +652,29 @@ const BalanceSetting = () => {
             刷新
           </Button>
         </div>
+      }
+    />
+  )
+}
+
+/** 长按消息复制键选择文本：默认开启；关闭后点按复制整条不变，长按无动作。 */
+const TextSelectionSetting = () => {
+  const enabled = useSettings((state) => state.longPressSelect)
+  return (
+    <SettingCell
+      label="长按复制键选择文本"
+      description="点按复制键仍是复制整条；开启后长按可打开选择文本层，复制或分享选中片段。关闭后长按无动作，界面不变。"
+      status={null}
+      action={
+        <Select
+          ariaLabel="长按复制键选择文本"
+          value={enabled ? 'on' : 'off'}
+          options={[
+            { value: 'on', label: '开启' },
+            { value: 'off', label: '关闭' },
+          ]}
+          onChange={(value) => setLongPressSelect(value === 'on')}
+        />
       }
     />
   )
@@ -1609,7 +1634,7 @@ const SystemPromptSetting = () => {
 const ManualSetting = () => (
   <SettingCell
     label="使用说明对话"
-    description="生成一条「功能 → 痛点」的说明对话，方便截图或给别人看（不会覆盖现有对话）"
+    description="内置说明书会随安装 / 升级自动带一条；删了可以在这里重新载入。内容随版本更新，不会覆盖其他对话。"
     status={null}
     action={
       <Button
@@ -1617,9 +1642,11 @@ const ManualSetting = () => (
         size="m"
         className={styles.cellButton}
         onClick={() => {
-          if (openManualSession()) {
-            closeSettings()
-          }
+          void openManualSession().then((id) => {
+            if (id) {
+              closeSettings()
+            }
+          })
         }}
       >
         载入说明对话

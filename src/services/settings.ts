@@ -16,6 +16,8 @@ type Settings = {
   ttsVoice: TtsVoice
   /** 语音转文字：默认关闭；关闭时不请求/使用麦克风 */
   voiceInputEnabled: boolean
+  /** 长按消息的复制键打开选择文本层；默认开启，可在设置里关闭。 */
+  longPressSelect: boolean
   thinking: boolean
   search: boolean
   siderCollapsed: boolean
@@ -28,6 +30,7 @@ const KEYS = {
   themePreference: 'chat-demo:theme-preference',
   ttsVoice: 'chat-demo:tts-voice',
   voiceInputEnabled: 'chat-demo:voice-input-enabled',
+  longPressSelect: 'chat-demo:long-press-select',
   thinking: 'chat-demo:thinking',
   search: 'chat-demo:search',
   siderCollapsed: 'chat-demo:sider-collapsed',
@@ -97,6 +100,7 @@ export const useSettings = create<Settings>(() => ({
   themePreference: initialThemePreference(),
   ttsVoice: initialTtsVoice(),
   voiceInputEnabled: read(KEYS.voiceInputEnabled) === 'true',
+  longPressSelect: read(KEYS.longPressSelect) !== 'false',
   thinking: read(KEYS.thinking) === 'true',
   search: read(KEYS.search) === 'true',
   siderCollapsed: read(KEYS.siderCollapsed) === 'true',
@@ -126,6 +130,11 @@ export const setTtsVoice = (ttsVoice: TtsVoice) => {
 export const setVoiceInputEnabled = (voiceInputEnabled: boolean) => {
   write(KEYS.voiceInputEnabled, String(voiceInputEnabled))
   useSettings.setState({ voiceInputEnabled })
+}
+
+export const setLongPressSelect = (longPressSelect: boolean) => {
+  write(KEYS.longPressSelect, String(longPressSelect))
+  useSettings.setState({ longPressSelect })
 }
 
 export const setApiKey = (apiKey: string | null) => {
