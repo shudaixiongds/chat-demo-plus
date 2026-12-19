@@ -134,6 +134,12 @@ export type Session = {
   messages: Message[]
   /** undefined 表示线性消息列表；null 表示空会话。 */
   rootMessageId?: string | null
+  /** 分支树的主支落点（叶子）；缺省时按导入最新/本地最早规则补。 */
+  mainLeafId?: string
+  /** 分支树主支颜色（浅色）；缺省为 DEFAULT_MAIN_COLOR。 */
+  mainColor?: string
+  /** 分支树侧支颜色（浅色）；缺省为 DEFAULT_SIDE_COLOR。 */
+  sideColor?: string
   /** 回收站（按删除顺序）；内容本身仍保留在 messages 的旁支里。 */
   trash?: TrashEntry[]
 }

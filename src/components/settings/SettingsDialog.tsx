@@ -1,5 +1,5 @@
 import clsx from 'clsx'
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ChangeEvent, type ReactNode } from 'react'
 import {
   IconDarkOutline16,
   IconDataOutline16,
@@ -51,6 +51,8 @@ import { SessionExportDialog } from '../session/SessionExportDialog.js'
 import { regionCodes, getRegionName, provinces } from '../../services/location.js'
 import {
   isChineseBrowser,
+  setChatBackground,
+  setChatBackgroundDim,
   setLocale,
   setLocation,
   setLongPressSelect,
@@ -60,7 +62,9 @@ import {
   useSettings,
   type ThemePreference,
 } from '../../services/settings.js'
+import { chatBackgroundFromFile } from '../../utils/chatBackground.js'
 import { useTranslate, type TranslationKey, type TranslationMessage } from '../../i18n/index.js'
+import { OFFICIAL_SIGNER_SHA256, readSignerSha256 } from '../../utils/buildIdentity.js'
 import { Button } from '../base/Button.js'
 import { Modal } from '../base/Modal.js'
 import { Select } from '../base/Select.js'
@@ -183,6 +187,7 @@ const SettingsContent = ({
                 <>
                   <ThemeSetting />
                   <DisplaySetting />
+                  <ChatBackgroundSetting />
                   <TextSelectionSetting />
                   <PersonaSetting />
                   <LocaleSetting />
@@ -611,17 +616,103 @@ const SystemTtsSetting = () => {
   )
 }
 
+/** 聊天背景图与可调遮罩；图片只存本机，选图时压缩成 JPEG。 */
+const ChatBackgroundSetting = () => {
+  const background = useSettings((state) => state.chatBackground)
+  const dim = useSettings((state) => state.chatBackgroundDim)
+  const fileRef = useRef<HTMLInputElement>(null)
+  const [busy, setBusy] = useState(false)
+  const choose = async (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0]
+    event.target.value = ''
+    if (!file) {
+      return
+    }
+    setBusy(true)
+    try {
+      const dataUrl = await chatBackgroundFromFile(file)
+      setChatBackground(dataUrl)
+      showToast('聊天背景已保存')
+    } catch {
+      showToast('背景图片读取失败，换一张试试')
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <div className={styles.cell}>
+      <div className={styles.row}>
+        <div className={styles.text}>
+          <div className={styles.label}>聊天背景</div>
+          <div className={styles.description}>
+            只作用于聊天区，图片存本机、自动压缩，不上传。
+          </div>
+          {background ? (
+            <div className={styles.backgroundControls}>
+              <img className={styles.backgroundPreview} src={background} alt="聊天背景预览" />
+              <label className={styles.backgroundSlider}>
+                背景遮罩
+                <input
+                  type="range"
+                  min={0}
+                  max={90}
+                  value={dim}
+                  onChange={(event) => setChatBackgroundDim(Number(event.target.value))}
+                />
+                <span>{dim}%</span>
+              </label>
+            </div>
+          ) : null}
+        </div>
+        <div className={styles.backgroundActions}>
+          <input
+            ref={fileRef}
+            type="file"
+            accept="image/*"
+            style={{ display: 'none' }}
+            onChange={(event) => void choose(event)}
+          />
+          <Button
+            variant="outlined"
+            size="m"
+            disabled={busy}
+            onClick={() => fileRef.current?.click()}
+          >
+            {busy ? '处理中…' : background ? '更换图片' : '选择图片'}
+          </Button>
+          {background ? (
+            <Button variant="outlined" size="m" onClick={() => setChatBackground(null)}>
+              清除
+            </Button>
+          ) : null}
+        </div>
+      </div>
+    </div>
+  )
+}
+
 /** 账户余额与余额不足提醒阈值 */
 const BalanceSetting = () => {
   const value = useBalance((state) => state.value)
   const error = useBalance((state) => state.error)
   const warn = useBalance((state) => state.warn)
   const loading = useBalance((state) => state.loading)
+  const updatedAt = useBalance((state) => state.updatedAt)
   const setWarn = useBalance((state) => state.setWarn)
   const refresh = useBalance((state) => state.refresh)
   useEffect(() => {
     void refresh()
   }, [refresh])
+  const updatedLabel =
+    updatedAt > 0
+      ? ' · 上次更新 ' +
+        new Date(updatedAt).toLocaleString('zh-CN', {
+          month: '2-digit',
+          day: '2-digit',
+          hour: '2-digit',
+          minute: '2-digit',
+        })
+      : ''
   const low = value !== null && warn > 0 && value < warn
   return (
     <SettingCell
@@ -631,7 +722,8 @@ const BalanceSetting = () => {
         (low ? ' ⚠ 低于提醒值，该充值啦' : '') +
         '（提醒阈值 ¥' +
         warn +
-        '，设 0 关闭；每条回答完成后检查一次）'
+        '，设 0 关闭；每条回答完成后检查一次）' +
+        updatedLabel
       }
       status={null}
       action={
@@ -1658,6 +1750,7 @@ const ManualSetting = () => (
 /** 关于：显示应用版本（来自 APK 桥） */
 const AboutSetting = () => {
   const [version, setVersion] = useState('')
+  const [signer, setSigner] = useState('')
   useEffect(() => {
     try {
       const bridge = (window as unknown as { AndroidUI?: { getVersion?: () => string } }).AndroidUI
@@ -1666,16 +1759,32 @@ const AboutSetting = () => {
     } catch {
       setVersion('网页预览')
     }
+    setSigner(readSignerSha256())
   }, [])
+  const signerStatus =
+    !signer
+      ? '网页预览（APK 内会读取作者签名）'
+      : signer === OFFICIAL_SIGNER_SHA256
+        ? '校验通过：这是作者签名发布包'
+        : '校验不匹配：可能不是作者发布包，可能被二次打包；别花钱买免费包'
   return (
-    <SettingCell
-      label="关于"
-      description={
-        'Chat Demo Plus · v' + (version || '…') + ' · 基于 deepseek-ai/chat-demo 的非官方修改版'
-      }
-      status={null}
-      action={null}
-    />
+    <>
+      <SettingCell
+        label="关于"
+        description={
+          'Chat Demo Plus · v' + (version || '…') + ' · 基于 deepseek-ai/chat-demo 的非官方修改版'
+        }
+        status={null}
+        action={null}
+      />
+      <SettingCell label="作者签名" description={signerStatus} status={null} action={null} />
+      <SettingCell
+        label="免费声明"
+        description="作者永久免费发布，从未收费。收费卖这个包的是二道贩子，别买。"
+        status={null}
+        action={null}
+      />
+    </>
   )
 }
 

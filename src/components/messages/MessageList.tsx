@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+} from 'react'
 import { useIsMobile } from '../../app/viewport.js'
 import {
   buildMessageVersions,
@@ -7,6 +15,7 @@ import {
 } from '../../services/chat/branches.js'
 import { focusMessage, selectMessageVersion } from '../../services/chat/store.js'
 import { useExtras } from '../../services/chat/extras.js'
+import { useSettings } from '../../services/settings.js'
 import type { Session } from '../../services/chat/types.js'
 import { closeSearchPanel } from '../search/searchPanelState.js'
 import { AssistantMessage } from './AssistantMessage.js'
@@ -77,12 +86,18 @@ export const MessageList = ({
   const scrollTopRef = useRef(0)
   const restoreScrollRef = useRef<{ messageId: string; top: number } | null>(null)
   const messages = getVisibleMessages(session)
+  const chatBackground = useSettings((state) => state.chatBackground)
+  const chatBackgroundDim = useSettings((state) => state.chatBackgroundDim)
   const [windowSize, setWindowSize] = useState(RENDER_INITIAL_MESSAGES)
+  /** 顶部模式：只渲染从第 0 条开始的 windowSize 条，回顶不用把整条分支塞进 DOM。 */
+  const [topMode, setTopMode] = useState(false)
   useEffect(() => {
     setWindowSize(RENDER_INITIAL_MESSAGES)
+    setTopMode(false)
   }, [session.id])
-  const windowStart = Math.max(0, messages.length - windowSize)
-  const renderedMessages = windowStart > 0 ? messages.slice(windowStart) : messages
+  const windowStart = topMode ? 0 : Math.max(0, messages.length - windowSize)
+  const windowEnd = topMode ? Math.min(windowSize, messages.length) : messages.length
+  const renderedMessages = messages.slice(windowStart, windowEnd)
   const [previousVersions, setPreviousVersions] = useState(() =>
     buildMessageVersions(session, new Map())
   )
@@ -132,15 +147,28 @@ export const MessageList = ({
     if (pendingFocusScroll.current) {
       return
     }
+    if (topMode) {
+      return
+    }
     stickyRef.current = true
     scrollToBottom()
-  }, [session.id, lastMessageId, scrollToBottom])
+  }, [session.id, lastMessageId, scrollToBottom, topMode])
+
+  // 有新消息（用户发送/回答落盘）时退出顶部只读窗口，回到正常最近消息窗口。
+  useEffect(() => {
+    if (topMode) {
+      setTopMode(false)
+      setWindowSize(RENDER_INITIAL_MESSAGES)
+    }
+  }, [lastMessageId])
 
   useEffect(closeSearchPanel, [session.id, lastMessageId])
 
   const focusTarget = useExtras((state) => state.focus)
   const appliedFocusNonce = useRef(0)
   const pendingFocusScroll = useRef<{ messageId: string; nonce: number } | null>(null)
+  const pendingTopScroll = useRef(false)
+  const pendingBottomScroll = useRef(false)
 
   // 搜索/收藏/分支树：收到定位请求后，先沿父链选中那条消息（任意分支），再滚到它
   useEffect(() => {
@@ -172,12 +200,19 @@ export const MessageList = ({
       pendingFocusScroll.current = null
       return
     }
-    // 目标还没渲染（窗口化只渲染了最近一段）：把窗口撑到包含它，再滚过去。
+    // 目标还没渲染（窗口化只渲染了最近一段/顶部只渲染了前一段）：把窗口撑到包含它，再滚过去。
     const index = messages.findIndex((message) => message.id === pending.messageId)
-    if (index >= 0 && index < windowStart) {
+    if (index < 0) {
+      return
+    }
+    if (topMode) {
+      if (index >= windowSize) {
+        setWindowSize((value) => Math.max(value, index + 4))
+      }
+    } else if (index < windowStart) {
       setWindowSize((value) => Math.max(value, messages.length - index + 4))
     }
-  }, [session, windowStart, messages])
+  }, [session, windowStart, windowSize, messages, topMode])
 
   // 左侧四个跳转按钮：上一轮 / 下一轮（用户消息）、回顶、回底
   const jumpTurn = (direction: -1 | 1) => {
@@ -233,8 +268,28 @@ export const MessageList = ({
       return
     }
     stickyRef.current = false
+    pendingBottomScroll.current = false
+    // 大对话只切到最前面的窗口，不把整条分支一次渲染进 DOM。
+    if (!topMode && messages.length > RENDER_INITIAL_MESSAGES) {
+      pendingTopScroll.current = true
+      setTopMode(true)
+      setWindowSize(RENDER_INITIAL_MESSAGES)
+      return
+    }
     scroller.scrollTo({ top: 0, behavior: 'smooth' })
   }
+
+  useEffect(() => {
+    if (!pendingTopScroll.current) {
+      return
+    }
+    const scroller = scrollRef.current
+    if (!scroller) {
+      return
+    }
+    pendingTopScroll.current = false
+    scroller.scrollTo({ top: 0, behavior: 'smooth' })
+  }, [topMode, windowStart])
 
   const scrollToBottomNow = () => {
     const scroller = scrollRef.current
@@ -242,8 +297,27 @@ export const MessageList = ({
       return
     }
     stickyRef.current = true
+    if (topMode) {
+      pendingTopScroll.current = false
+      pendingBottomScroll.current = true
+      setTopMode(false)
+      setWindowSize(RENDER_INITIAL_MESSAGES)
+      return
+    }
     scroller.scrollTo({ top: scroller.scrollHeight, behavior: 'smooth' })
   }
+
+  useEffect(() => {
+    if (!pendingBottomScroll.current) {
+      return
+    }
+    const scroller = scrollRef.current
+    if (!scroller) {
+      return
+    }
+    pendingBottomScroll.current = false
+    scroller.scrollTo({ top: scroller.scrollHeight, behavior: 'smooth' })
+  }, [messages.length, topMode, windowSize])
 
   // 右侧滚动条：点按/拖动直接跳转滚动位置（曲屏边缘点不到，所以做宽做靠内）
   const railPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
@@ -392,7 +466,22 @@ export const MessageList = ({
   const uploadRetryId = getUploadRetryId(messages, streaming)
   return (
     <ScrollToBottomContext.Provider value={scrollToBottom}>
-      <div ref={wrapRef} className={styles.wrap}>
+      <div
+        ref={wrapRef}
+        className={styles.wrap}
+        style={
+          chatBackground
+            ? ({ '--chat-bg-dim': String(chatBackgroundDim / 100) } as CSSProperties)
+            : undefined
+        }
+      >
+      {chatBackground ? (
+        <div
+          className={styles.bgLayer}
+          style={{ backgroundImage: `url("${chatBackground}")` }}
+          aria-hidden="true"
+        />
+      ) : null}
       <div ref={isMobile ? undefined : scrollRef} className={styles.container}>
         <div ref={isMobile ? scrollRef : undefined} className={styles.scroll}>
           <div ref={contentRef} className={styles.column}>
@@ -449,6 +538,25 @@ export const MessageList = ({
                 />
               )
             })}
+            {topMode && windowEnd < messages.length ? (
+              <button
+                type="button"
+                onClick={() => setWindowSize((value) => value + RENDER_MORE_MESSAGES)}
+                style={{
+                  display: 'block',
+                  margin: '16px auto 0',
+                  padding: '6px 14px',
+                  border: '1px solid var(--dsw-alias-border-l2, #ccc)',
+                  borderRadius: 999,
+                  background: 'transparent',
+                  color: 'var(--dsw-alias-label-secondary, #666)',
+                  fontSize: 12,
+                  cursor: 'pointer',
+                }}
+              >
+                显示后续的 {messages.length - windowEnd} 条消息
+              </button>
+            ) : null}
           </div>
         </div>
         {footer}

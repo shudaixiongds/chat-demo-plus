@@ -771,6 +771,34 @@ export const selectMessageVersion = (sessionId: string, messageId: string) => {
   persist(sessionId)
 }
 
+/** 分支树：把当前分支设为主支，并保存主支/侧支浅色。 */
+export const setBranchStyle = (
+  sessionId: string,
+  options: { mainLeafId?: string; mainColor: string; sideColor: string }
+): boolean => {
+  if (get().importingHistory || deletingSessions.has(sessionId)) {
+    return false
+  }
+  if (getStreamController(sessionId)) {
+    return false
+  }
+  const session = getSession(sessionId)
+  if (!session) {
+    return false
+  }
+  if (options.mainLeafId && !session.messages.some((message) => message.id === options.mainLeafId)) {
+    return false
+  }
+  updateSession(sessionId, (current) => ({
+    ...current,
+    ...(options.mainLeafId ? { mainLeafId: options.mainLeafId } : {}),
+    mainColor: options.mainColor,
+    sideColor: options.sideColor,
+  }))
+  persist(sessionId)
+  return true
+}
+
 /** 继续最后一条未完成的回答：保留原消息与开关，仅将新流的内容追加到原块之后。 */
 export const continueReply = (sessionId: string, messageId: string) => {
   if (get().importingHistory || deletingSessions.has(sessionId)) {

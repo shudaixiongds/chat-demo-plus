@@ -258,6 +258,41 @@
   color: var(--dsw-alias-label-tertiary);
 }
 
+.backgroundControls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-top: 6px;
+}
+
+.backgroundPreview {
+  width: 96px;
+  height: 60px;
+  object-fit: cover;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 8px;
+}
+
+.backgroundSlider {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 12px;
+}
+
+.backgroundSlider input {
+  width: 90px;
+}
+
+.backgroundActions {
+  display: flex;
+  flex-shrink: 0;
+  gap: 6px;
+  align-items: center;
+}
+
 .error {
   font-size: 12px;
   line-height: 18px;

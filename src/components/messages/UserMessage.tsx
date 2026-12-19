@@ -8,6 +8,7 @@ import { deleteTurn, editMessage, editUserContent, retryUpload, useChatStore } f
 import { isFavorite, useFavorites } from '../../services/chat/extras.js'
 import { usePersona } from '../../services/chat/persona.js'
 import { stopReadAloud } from '../../services/speech/readAloud.js'
+import { useInlineEditMarker } from '../../services/chat/inlineEdit.js'
 import type { UserMessage as UserMessageType } from '../../services/chat/types.js'
 import { Button } from '../base/Button.js'
 import { IconButton } from '../base/IconButton.js'
@@ -43,6 +44,7 @@ export const UserMessage = memo(function UserMessage({
 }) {
   const t = useTranslate()
   const [editing, setEditing] = useState(false)
+  useInlineEditMarker(editing)
   const [draft, setDraft] = useState(message.content)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const isMobile = useIsMobile()

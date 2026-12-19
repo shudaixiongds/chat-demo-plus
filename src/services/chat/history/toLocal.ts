@@ -14,6 +14,7 @@ import type {
   UserMessage,
 } from '../types.js'
 import { fail } from './errors.js'
+import { latestLeafId } from '../branches.js'
 import type { ChatMessage, FileEntry, Fragment, SessionFile } from './format.js'
 import { sessionFilesDir } from './paths.js'
 
@@ -272,13 +273,16 @@ const buildTree = (file: SessionFile): Pick<Session, 'messages' | 'rootMessageId
 
 /** 转换单个会话，并列出本会话目录下需要从 ZIP 读取的图片。 */
 export const toLocalSession = (file: SessionFile): LocalSession => {
+  const tree = buildTree(file)
+  const mainLeafId = latestLeafId(tree.messages)
   const session: Session = {
     id: file.id,
     // 空标题按「新对话」显示，导出时还原为 null。
     title: file.title ?? '',
     createdAt: time(file.inserted_at),
     updatedAt: time(file.updated_at),
-    ...buildTree(file),
+    ...tree,
+    ...(mainLeafId ? { mainLeafId } : {}),
   }
   const images = new Map<string, string>()
   for (const message of file.messages) {

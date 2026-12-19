@@ -17,6 +17,7 @@ import { SessionView } from '../components/session/SessionView.js'
 import { MobileHeader } from '../components/session/MobileHeader.js'
 import { Welcome } from '../components/session/Welcome.js'
 import { ensureApiKey } from '../components/settings/settingsDialogState.js'
+import { OFFICIAL_SIGNER_SHA256, readSignerSha256 } from '../utils/buildIdentity.js'
 import { SettingsDialog } from '../components/settings/SettingsDialog.js'
 import { Toast } from '../components/base/Toast.js'
 import { showToast } from '../components/base/toastState.js'
@@ -255,6 +256,14 @@ export const App = () => {
   useEffect(() => {
     document.documentElement.lang = locale
   }, [locale])
+
+  // 作者签名不匹配时提醒：这是防止二道贩子二次打包的软校验，不是不可绕过的 DRM。
+  useEffect(() => {
+    const signer = readSignerSha256()
+    if (signer && signer !== OFFICIAL_SIGNER_SHA256) {
+      showToast('这不是作者签名发布包，可能被二次打包；免费包别花钱买。')
+    }
+  }, [])
 
   // 文件数、存储空间达到上限时，附件上只显示「上传失败」，原因用 toast 说明
   useEffect(() => onUploadNotice(showToast), [])

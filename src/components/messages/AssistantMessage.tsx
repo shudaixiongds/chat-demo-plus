@@ -11,6 +11,7 @@ import { canContinueReply } from '../../services/chat/reply.js'
 import { continueReply, editAssistantContent, regenerateReply, useChatStore } from '../../services/chat/store.js'
 import { isFavorite, useFavorites } from '../../services/chat/extras.js'
 import { stopReadAloud } from '../../services/speech/readAloud.js'
+import { useInlineEditMarker } from '../../services/chat/inlineEdit.js'
 import type { AssistantMessage as AssistantMessageType } from '../../services/chat/types.js'
 import { openSettings } from '../settings/settingsDialogState.js'
 import { IconButton } from '../base/IconButton.js'
@@ -56,6 +57,7 @@ export const AssistantMessage = memo(function AssistantMessage({
   const t = useTranslate()
   const view = useReplyView(message, streaming)
   const [editing, setEditing] = useState(false)
+  useInlineEditMarker(editing)
   const [draft, setDraft] = useState('')
   const [thinkingDraft, setThinkingDraft] = useState('')
   const [showUsage, setShowUsage] = useState(false)

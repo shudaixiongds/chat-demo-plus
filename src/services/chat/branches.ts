@@ -1,5 +1,53 @@
 import type { Message, Session } from './types.js'
 
+/** 分支树主支/侧支的默认浅色。 */
+export const DEFAULT_MAIN_COLOR = '#DDEFE3'
+export const DEFAULT_SIDE_COLOR = '#FFF1B8'
+
+/** 按时间戳取最晚的叶子；导入会话用它选主支。 */
+export const latestLeafId = (messages: Message[]): string | undefined => {
+  const parentIds = new Set<string>()
+  for (const message of messages) {
+    if (message.parentId) {
+      parentIds.add(message.parentId)
+    }
+  }
+  let latest: Message | undefined
+  for (const message of messages) {
+    if (parentIds.has(message.id)) {
+      continue
+    }
+    if (!latest || message.createdAt > latest.createdAt) {
+      latest = message
+    }
+  }
+  return latest?.id
+}
+
+/** 读取会话主支落点；旧会话没有标记时按最晚叶子兜底。 */
+export const resolveMainLeafId = (session: Session): string | undefined => {
+  if (session.mainLeafId && session.messages.some((message) => message.id === session.mainLeafId)) {
+    return session.mainLeafId
+  }
+  return latestLeafId(session.messages)
+}
+
+/** 当前主支路径（根 → 主支落点）的节点集合。 */
+export const getMainPathIds = (session: Session): Set<string> => {
+  const ids = new Set<string>()
+  const byId = new Map(session.messages.map((message) => [message.id, message]))
+  let current = resolveMainLeafId(session)
+  while (current && !ids.has(current)) {
+    ids.add(current)
+    const message = byId.get(current)
+    if (!message) {
+      break
+    }
+    current = message.parentId ?? undefined
+  }
+  return ids
+}
+
 /** 将线性消息列表规范化为单分支，保留消息 ID、内容及时间。 */
 export const normalizeSession = (session: Session): Session =>
   session.rootMessageId !== undefined
@@ -84,7 +132,7 @@ export const appendBranch = (
   if (!first) {
     return session
   }
-  return {
+  const next: Session = {
     ...session,
     rootMessageId: parentId === null ? first.id : session.rootMessageId,
     messages: [
@@ -98,6 +146,15 @@ export const appendBranch = (
       })),
     ],
   }
+  const previousLeafId = getVisibleMessages(session).at(-1)?.id
+  let mainLeafId = session.mainLeafId ?? previousLeafId
+  if (!previousLeafId) {
+    mainLeafId = getVisibleMessages(next).at(-1)?.id
+  } else if (mainLeafId === parentId && previousLeafId === parentId) {
+    // 只有从主支叶子继续往下聊时才延伸主支；在旧节点上另开分支不抢主支。
+    mainLeafId = getVisibleMessages(next).at(-1)?.id
+  }
+  return mainLeafId ? { ...next, mainLeafId } : next
 }
 
 /** 仅允许切换当前路径上某一节点的兄弟版本，恢复该版本已选中的后续分支。 */

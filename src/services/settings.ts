@@ -18,6 +18,10 @@ type Settings = {
   voiceInputEnabled: boolean
   /** 长按消息的复制键打开选择文本层；默认开启，可在设置里关闭。 */
   longPressSelect: boolean
+  /** 聊天区背景图（压缩后的 JPEG data URL）；null 表示默认纯色。 */
+  chatBackground: string | null
+  /** 聊天背景遮罩暗度 0 到 100；默认 35。 */
+  chatBackgroundDim: number
   thinking: boolean
   search: boolean
   siderCollapsed: boolean
@@ -31,6 +35,8 @@ const KEYS = {
   ttsVoice: 'chat-demo:tts-voice',
   voiceInputEnabled: 'chat-demo:voice-input-enabled',
   longPressSelect: 'chat-demo:long-press-select',
+  chatBackground: 'chat-demo:chat-background',
+  chatBackgroundDim: 'chat-demo:chat-background-dim',
   thinking: 'chat-demo:thinking',
   search: 'chat-demo:search',
   siderCollapsed: 'chat-demo:sider-collapsed',
@@ -101,6 +107,11 @@ export const useSettings = create<Settings>(() => ({
   ttsVoice: initialTtsVoice(),
   voiceInputEnabled: read(KEYS.voiceInputEnabled) === 'true',
   longPressSelect: read(KEYS.longPressSelect) !== 'false',
+  chatBackground: read(KEYS.chatBackground) || null,
+  chatBackgroundDim: (() => {
+    const value = Number(read(KEYS.chatBackgroundDim))
+    return Number.isFinite(value) && value >= 0 && value <= 100 ? value : 35
+  })(),
   thinking: read(KEYS.thinking) === 'true',
   search: read(KEYS.search) === 'true',
   siderCollapsed: read(KEYS.siderCollapsed) === 'true',
@@ -135,6 +146,17 @@ export const setVoiceInputEnabled = (voiceInputEnabled: boolean) => {
 export const setLongPressSelect = (longPressSelect: boolean) => {
   write(KEYS.longPressSelect, String(longPressSelect))
   useSettings.setState({ longPressSelect })
+}
+
+export const setChatBackground = (chatBackground: string | null) => {
+  write(KEYS.chatBackground, chatBackground)
+  useSettings.setState({ chatBackground })
+}
+
+export const setChatBackgroundDim = (chatBackgroundDim: number) => {
+  const next = Math.min(100, Math.max(0, Math.round(chatBackgroundDim)))
+  write(KEYS.chatBackgroundDim, String(next))
+  useSettings.setState({ chatBackgroundDim: next })
 }
 
 export const setApiKey = (apiKey: string | null) => {

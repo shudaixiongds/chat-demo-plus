@@ -277,6 +277,61 @@
   color: #999;
 }
 
+.colorDialog {
+  display: flex;
+  flex-direction: column;
+}
+
+.colorLabel {
+  margin-bottom: 6px;
+  color: #555;
+  font-size: 12px;
+}
+
+.colorRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 4px;
+  border-radius: 8px;
+}
+
+.colorRowActive {
+  outline: 1px dashed #8a9bd6;
+  outline-offset: 2px;
+}
+
+.swatch {
+  width: 26px;
+  height: 26px;
+  border: 1px solid rgba(127, 127, 127, 0.35);
+  border-radius: 50%;
+  cursor: pointer;
+  padding: 0;
+}
+
+.swatchActive {
+  outline: 2px solid #4d6bfe;
+  outline-offset: 2px;
+}
+
+.colorConflict {
+  margin-top: 12px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #fff8df;
+  color: #765b18;
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.colorConflictActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
 .favItem {
   display: flex;
   gap: 8px;

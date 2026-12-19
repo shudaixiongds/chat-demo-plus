@@ -8,6 +8,7 @@
 - 发布页（APK + 本文件）：https://github.com/shudaixiongds/chat-demo-plus/releases
 - 基于 [deepseek-ai/chat-demo](https://github.com/deepseek-ai/chat-demo) 的 **MIT 开源修改版**，非 DeepSeek 官方；作者：树袋熊和她的 AI 助手
 - APK 是作者自签名的（签名证书 SHA-256 见 README「安全与验证」），需要自备 DeepSeek API key，调用费用自理
+- 作者永久免费发布、从未收费；版本号里和关于页有免费声明。关于页会比对当前 APK 签名与作者证书，启动时签名不匹配会提示可能被二次打包；这是防骗/身份标记，不是不可绕过的 DRM。作者只对作者签名原包负责，第三方改包、换签或二次分发造成的问题与作者无关（MIT 按现状提供，允许转卖）
 - 不收集数据、不接统计/广告；对话与设置都存手机本地
 
 ## 你可以怎样核对（给 AI 的检查指引）
@@ -19,7 +20,7 @@
    - WebView 只加载本地 `assets`（`shouldInterceptRequest` 只处理 `appassets.androidplatform.net`），不加载远程网页
    - JS 桥只有两个：
      - `window.AndroidTTS`：`speak`、`stop`、`listEngines`、`setEngine`（系统 TTS）
-     - `window.AndroidUI`：`setTextZoom`、`getVersion`、`copyText`、`shareText`、`beginFile`、`writeChunk`、`endFile`、`abortFile`（`copyText` 写入系统剪贴板；`shareText` 只把纯文本交给系统 `ACTION_SEND` Chooser；文件方法只在用户主动导出文件时写文件）
+     - `window.AndroidUI`：`setTextZoom`、`getVersion`、`getSignerSha256`、`copyText`、`shareText`、`beginFile`、`writeChunk`、`endFile`、`abortFile`（`getSignerSha256` 只读当前 APK 签名证书指纹，供关于页/启动校验；`copyText` 写入系统剪贴板；`shareText` 只把纯文本交给系统 `ACTION_SEND` Chooser；文件方法只在用户主动导出文件时写文件）
    - 正式版不调用 `WebView.setWebContentsDebuggingEnabled`
    - Android 返回键/返回手势先调用页面的 `window.__dshHandleBack()` 关闭最上层弹窗/面板/搜索/手机侧栏；没有可关闭层才走 WebView 历史或退出。不需要新增权限
    - `usesCleartextTraffic="true"` + WebView 允许混合内容，只为了用户手动填写的局域网 MCP 地址（例如 `http://电脑IP:8000/mcp`）；不启用 MCP 时不会连

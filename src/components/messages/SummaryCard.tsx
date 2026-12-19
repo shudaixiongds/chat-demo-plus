@@ -2,6 +2,7 @@ import { memo, useMemo, useState } from 'react'
 import { Button } from '../base/Button.js'
 import { editAssistantContent, useChatStore } from '../../services/chat/store.js'
 import { messageTextOf, useExtras } from '../../services/chat/extras.js'
+import { useInlineEditMarker } from '../../services/chat/inlineEdit.js'
 import type { AssistantMessage } from '../../services/chat/types.js'
 
 const ROUNDS_PAGE = 20
@@ -17,6 +18,7 @@ export const SummaryCard = memo(function SummaryCard({
   busy: boolean
 }) {
   const [editing, setEditing] = useState(false)
+  useInlineEditMarker(editing)
   const [draft, setDraft] = useState('')
   const [expanded, setExpanded] = useState(false)
   const [visibleRounds, setVisibleRounds] = useState(ROUNDS_PAGE)

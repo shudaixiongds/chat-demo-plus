@@ -4,6 +4,7 @@ import { useIsMobile } from '../../app/viewport.js'
 import { useTranslate } from '../../i18n/index.js'
 import { getVisibleMessages } from '../../services/chat/branches.js'
 import { messageTextOf, useAutoRead } from '../../services/chat/extras.js'
+import { useInlineEdit } from '../../services/chat/inlineEdit.js'
 import { describeReadAloudError, toggleReadAloud } from '../../services/speech/readAloud.js'
 import type { Session } from '../../services/chat/types.js'
 import { ChatInput } from '../chatInput/ChatInput.js'
@@ -27,6 +28,7 @@ export const SessionView = ({
   const isMobile = useIsMobile()
   const title = session.title || t('untitledChat')
   const autoRead = useAutoRead((state) => state.mode === 'session')
+  const inlineEditing = useInlineEdit((state) => state.count > 0)
   const lastAssistant = useMemo(() => {
     const path = getVisibleMessages(session)
     for (let i = path.length - 1; i >= 0; i--) {
@@ -80,7 +82,10 @@ export const SessionView = ({
         session={session}
         streaming={streaming}
         footer={
-          <div className={styles.inputContainer}>
+          <div
+            className={styles.inputContainer}
+            style={inlineEditing ? { display: 'none' } : undefined}
+          >
             <ChatInput sessionId={session.id} />
             <div className={styles.caveat}>{t('contentCaveat')}</div>
           </div>

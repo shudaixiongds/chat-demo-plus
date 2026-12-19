@@ -1,6 +1,20 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type TouchEvent,
+  type UIEvent,
+  type WheelEvent,
+} from 'react'
 import clsx from 'clsx'
-import { getVisibleMessages } from '../../services/chat/branches.js'
+import {
+  DEFAULT_MAIN_COLOR,
+  DEFAULT_SIDE_COLOR,
+  getMainPathIds,
+  getVisibleMessages,
+  resolveMainLeafId,
+} from '../../services/chat/branches.js'
 import * as db from '../../services/chat/db.js'
 import {
   MODEL,
@@ -8,6 +22,7 @@ import {
   removeTrashEntry,
   restoreTrashEntry,
   selectSession,
+  setBranchStyle,
   useChatStore,
 } from '../../services/chat/store.js'
 import {
@@ -30,7 +45,24 @@ import {
   type FavoriteItem,
 } from '../../services/chat/extras.js'
 import type { Message, Session, UserMessage } from '../../services/chat/types.js'
+import { Modal } from '../base/Modal.js'
 import styles from './SessionExtras.module.css'
+
+const TREE_COLOR_PALETTE = [
+  '#DDEFE3',
+  '#DCEBFA',
+  '#E9DFF5',
+  '#FBE0E1',
+  '#F5E6D3',
+  '#D9F0EE',
+  '#E6EFD8',
+  '#E2E2EE',
+  '#FFF1B8',
+  '#FFE1C6',
+  '#FFE0E8',
+  '#DDEBFF',
+  '#ECE0FA',
+]
 
 const excerpt = (text: string, index: number, length: number) => {
   const start = Math.max(0, index - 30)
@@ -219,22 +251,35 @@ type SearchHit = {
   summary?: boolean
   snippet: string
   at: number
+  branch: 'main' | 'side' | 'other'
+  branchColor?: string
 }
 
-const collectHits = (
-  session: Session,
-  keyword: string,
-  hits: SearchHit[],
-  max: number
-) => {
-  for (const message of session.messages) {
-    if (hits.length >= max) {
-      return
+const SEARCH_RESULT_LIMIT = 5000
+const SEARCH_PAGE_SIZE = 40
+
+const collectHits = (session: Session, keyword: string, hits: SearchHit[]) => {
+  const mainPathIds = getMainPathIds(session)
+  const currentPath = getVisibleMessages(session)
+  const sidePathIds = new Set<string>()
+  const divergence = currentPath.findIndex((message) => !mainPathIds.has(message.id))
+  if (divergence >= 0) {
+    for (const message of currentPath.slice(divergence)) {
+      sidePathIds.add(message.id)
     }
+  }
+  const mainColor = session.mainColor ?? DEFAULT_MAIN_COLOR
+  const sideColor = session.sideColor ?? DEFAULT_SIDE_COLOR
+  for (const message of session.messages) {
     const isSummary = message.role === 'assistant' && !!message.summary
     const text = messageTextOf(message) + (isSummary ? '\n前情提要 压缩' : '')
     const index = text.toLowerCase().indexOf(keyword)
     if (index >= 0) {
+      const branch: SearchHit['branch'] = mainPathIds.has(message.id)
+        ? 'main'
+        : sidePathIds.has(message.id)
+          ? 'side'
+          : 'other'
       hits.push({
         sessionId: session.id,
         sessionTitle: session.title || '（无标题）',
@@ -243,6 +288,9 @@ const collectHits = (
         summary: isSummary,
         snippet: excerpt(text, index, keyword.length),
         at: message.createdAt,
+        branch,
+        branchColor:
+          branch === 'main' ? mainColor : branch === 'side' ? sideColor : undefined,
       })
     }
   }
@@ -250,14 +298,22 @@ const collectHits = (
 
 const SearchOverlay = ({ scope }: { scope: 'session' | 'global' }) => {
   const activeSession = useActiveSession()
+  const bodyRef = useRef<HTMLDivElement>(null)
+  const resultScrollRef = useRef<'top' | 'bottom' | null>(null)
+  const scrollLockRef = useRef(false)
+  const scrollLockTimer = useRef<number | undefined>(undefined)
+  const lastScrollTopRef = useRef(0)
+  const touchYRef = useRef<number | null>(null)
   const [query, setQuery] = useState('')
   const [results, setResults] = useState<SearchHit[]>([])
+  const [resultStart, setResultStart] = useState(0)
   const [searched, setSearched] = useState(false)
   const [busy, setBusy] = useState(false)
   const runSearch = async () => {
     const keyword = query.trim().toLowerCase()
     if (!keyword) {
       setResults([])
+      setResultStart(0)
       setSearched(false)
       return
     }
@@ -266,22 +322,98 @@ const SearchOverlay = ({ scope }: { scope: 'session' | 'global' }) => {
       const hits: SearchHit[] = []
       if (scope === 'session') {
         if (activeSession) {
-          collectHits(activeSession, keyword, hits, 5000)
+          collectHits(activeSession, keyword, hits)
         }
       } else {
         const summaries = await db.loadSessionSummaries()
         for (const summary of summaries) {
           const loaded = await db.loadSession(summary.id)
           if (loaded) {
-            collectHits(loaded, keyword, hits, 5000)
+            collectHits(loaded, keyword, hits)
           }
         }
       }
       hits.sort((a, b) => b.at - a.at)
-      setResults(hits.slice(0, 100))
+      setResultStart(0)
+      setResults(hits.slice(0, SEARCH_RESULT_LIMIT))
       setSearched(true)
+      lastScrollTopRef.current = 0
+      bodyRef.current?.scrollTo({ top: 0 })
     } finally {
       setBusy(false)
+    }
+  }
+  const visibleResults = results.slice(resultStart, resultStart + SEARCH_PAGE_SIZE)
+  const pageTo = (next: number, anchor: 'top' | 'bottom') => {
+    if (next === resultStart) {
+      return
+    }
+    scrollLockRef.current = true
+    resultScrollRef.current = anchor
+    setResultStart(next)
+  }
+  useEffect(() => {
+    const body = bodyRef.current
+    if (!body || !resultScrollRef.current) {
+      return
+    }
+    body.scrollTop = resultScrollRef.current === 'top' ? 0 : body.scrollHeight
+    lastScrollTopRef.current = body.scrollTop
+    resultScrollRef.current = null
+    if (scrollLockTimer.current !== undefined) {
+      window.clearTimeout(scrollLockTimer.current)
+    }
+    scrollLockTimer.current = window.setTimeout(() => {
+      scrollLockRef.current = false
+    }, 120)
+  }, [resultStart])
+  useEffect(
+    () => () => {
+      if (scrollLockTimer.current !== undefined) {
+        window.clearTimeout(scrollLockTimer.current)
+      }
+    },
+    []
+  )
+  const onResultScroll = (event: UIEvent<HTMLDivElement>) => {
+    const body = event.currentTarget
+    const previousTop = lastScrollTopRef.current
+    lastScrollTopRef.current = body.scrollTop
+    if (scrollLockRef.current) {
+      return
+    }
+    if (
+      body.scrollTop > previousTop &&
+      resultStart + SEARCH_PAGE_SIZE < results.length &&
+      body.scrollHeight - body.scrollTop - body.clientHeight < 80
+    ) {
+      pageTo(Math.min(resultStart + SEARCH_PAGE_SIZE, results.length), 'top')
+    }
+  }
+  const onResultWheel = (event: WheelEvent<HTMLDivElement>) => {
+    if (scrollLockRef.current || resultStart === 0) {
+      return
+    }
+    const body = event.currentTarget
+    if (body.scrollTop <= 0 && event.deltaY < 0) {
+      pageTo(Math.max(0, resultStart - SEARCH_PAGE_SIZE), 'bottom')
+    }
+  }
+  const onResultTouchStart = (event: TouchEvent<HTMLDivElement>) => {
+    touchYRef.current = event.touches[0]?.clientY ?? null
+  }
+  const onResultTouchMove = (event: TouchEvent<HTMLDivElement>) => {
+    if (scrollLockRef.current || resultStart === 0) {
+      return
+    }
+    const startY = touchYRef.current
+    const currentY = event.touches[0]?.clientY
+    if (startY === null || currentY === undefined) {
+      return
+    }
+    if (event.currentTarget.scrollTop <= 0 && currentY > startY + 8) {
+      touchYRef.current = null
+      pageTo(Math.max(0, resultStart - SEARCH_PAGE_SIZE), 'bottom')
     }
   }
   return (
@@ -297,7 +429,17 @@ const SearchOverlay = ({ scope }: { scope: 'session' | 'global' }) => {
             ✕
           </button>
         </div>
-        <div className={styles.dialogBody}>
+        <div
+          className={styles.dialogBody}
+          ref={bodyRef}
+          onScroll={onResultScroll}
+          onWheel={onResultWheel}
+          onTouchStart={onResultTouchStart}
+          onTouchMove={onResultTouchMove}
+          onTouchEnd={() => {
+            touchYRef.current = null
+          }}
+        >
           <div className={styles.searchRow}>
             <input
               className={styles.searchInput}
@@ -326,11 +468,20 @@ const SearchOverlay = ({ scope }: { scope: 'session' | 'global' }) => {
           {searched && results.length === 0 ? (
             <div className={styles.muted}>没有找到。</div>
           ) : null}
-          {results.map((hit) => (
+          {results.length > 0 ? (
+            <div className={styles.muted} style={{ marginBottom: 6 }}>
+              共 {results.length} 条
+              {results.length >= SEARCH_RESULT_LIMIT ? '（最多保留 5000 条）' : ''} · 当前{' '}
+              {resultStart + 1}–{Math.min(resultStart + SEARCH_PAGE_SIZE, results.length)}
+              （每次 {SEARCH_PAGE_SIZE} 条；滑到底部换下一批，回顶/上滑回上一批）
+            </div>
+          ) : null}
+          {visibleResults.map((hit) => (
             <button
               key={hit.sessionId + ':' + hit.messageId}
               type="button"
               className={styles.result}
+              style={hit.branchColor ? { background: hit.branchColor } : undefined}
               onClick={() => goTo(hit.sessionId, hit.messageId)}
             >
               <div className={styles.resultTitle}>
@@ -350,6 +501,18 @@ const SearchOverlay = ({ scope }: { scope: 'session' | 'global' }) => {
 
 const TreeOverlay = () => {
   const activeSession = useActiveSession()
+  const focus = useExtras((state) => state.focus)
+  const dialogBodyRef = useRef<HTMLDivElement>(null)
+  const [currentOnly, setCurrentOnly] = useState(false)
+  const [colorOpen, setColorOpen] = useState(false)
+  const [draftMainColor, setDraftMainColor] = useState(DEFAULT_MAIN_COLOR)
+  const [draftSideColor, setDraftSideColor] = useState(DEFAULT_SIDE_COLOR)
+  const [pendingMainLeafId, setPendingMainLeafId] = useState<string | undefined>(undefined)
+  const [colorTarget, setColorTarget] = useState<'main' | 'side'>('main')
+  useEffect(() => {
+    setCurrentOnly(false)
+    setColorOpen(false)
+  }, [activeSession?.id])
   const path = useMemo(
     () => (activeSession ? getVisibleMessages(activeSession) : []),
     [activeSession]
@@ -369,6 +532,50 @@ const TreeOverlay = () => {
     return map
   }, [activeSession])
   const roots = childrenMap.get(null) ?? []
+  const mainLeafId = activeSession ? resolveMainLeafId(activeSession) : undefined
+  const mainPathSet = useMemo(
+    () => (activeSession ? getMainPathIds(activeSession) : new Set<string>()),
+    [activeSession]
+  )
+  const mainColor = activeSession?.mainColor ?? DEFAULT_MAIN_COLOR
+  const sideColor = activeSession?.sideColor ?? DEFAULT_SIDE_COLOR
+  const currentMessage = path.at(-1)
+  const currentLeafId = currentMessage?.id
+  const isOnMain = path.length > 0 && path.every((message) => mainPathSet.has(message.id))
+  const anchorId =
+    focus && activeSession && focus.sessionId === activeSession.id && pathSet.has(focus.messageId)
+      ? focus.messageId
+      : currentLeafId
+  const nodeColors = useMemo(() => {
+    const colors = new Map<string, string>()
+    for (const id of mainPathSet) {
+      colors.set(id, mainColor)
+    }
+    if (!activeSession || isOnMain || !anchorId || mainPathSet.has(anchorId)) {
+      return colors
+    }
+    const byId = new Map(activeSession.messages.map((message) => [message.id, message]))
+    let current = byId.get(anchorId)
+    while (current) {
+      if (mainPathSet.has(current.id)) {
+        break
+      }
+      colors.set(current.id, sideColor)
+      current = current.parentId ? byId.get(current.parentId) : undefined
+    }
+    const stack = [anchorId]
+    while (stack.length > 0) {
+      const id = stack.pop() as string
+      for (const child of childrenMap.get(id) ?? []) {
+        if (mainPathSet.has(child.id) || colors.has(child.id)) {
+          continue
+        }
+        colors.set(child.id, sideColor)
+        stack.push(child.id)
+      }
+    }
+    return colors
+  }, [activeSession, anchorId, childrenMap, isOnMain, mainColor, mainPathSet, sideColor])
   const usageStats = useMemo(() => {
     let count = 0
     let input = 0
@@ -399,12 +606,74 @@ const TreeOverlay = () => {
     }
     return groups
   }, [activeSession, childrenMap])
+  const displayedIds = useMemo(() => {
+    const ids = new Set<string>()
+    for (const root of roots) {
+      ids.add(root.id)
+    }
+    for (const group of branchGroups) {
+      ids.add(group.parent.id)
+      for (const child of group.children) {
+        ids.add(child.id)
+      }
+    }
+    return ids
+  }, [branchGroups, roots])
+  const standaloneCurrent = bigSession && !!currentLeafId && !displayedIds.has(currentLeafId)
+  const currentGroupIndex = useMemo(() => {
+    if (!standaloneCurrent || !activeSession || !currentLeafId) {
+      return -1
+    }
+    const byId = new Map(activeSession.messages.map((message) => [message.id, message]))
+    let cursor = byId.get(currentLeafId)
+    while (cursor) {
+      const index = branchGroups.findIndex((group) => group.parent.id === cursor?.id)
+      if (index >= 0) {
+        return index
+      }
+      cursor = cursor.parentId ? byId.get(cursor.parentId) : undefined
+    }
+    return -1
+  }, [activeSession, branchGroups, currentLeafId, standaloneCurrent])
   const treeText = (message: Message) => {
     const text = messageTextOf(message).replace(/\s+/g, ' ').trim()
     return text.slice(0, bigSession ? 24 : 30) || '（图片/空）'
   }
   const roleLabel = (message: Message) =>
     message.role === 'user' ? '我' : message.role === 'assistant' && message.summary ? '摘要' : 'AI'
+  const pin = (id: string) => (id === currentLeafId ? '📍 ' : '')
+  const currentRow =
+    standaloneCurrent && currentMessage ? (
+      <button
+        type="button"
+        className={styles.tool}
+        data-tree-message-id={currentMessage.id}
+        style={{
+          display: 'block',
+          width: '100%',
+          marginTop: 6,
+          textAlign: 'left',
+          background: nodeColors.get(currentMessage.id),
+        }}
+        onClick={() => {
+          if (activeSession) {
+            useExtras.getState().requestFocus(activeSession.id, currentMessage.id)
+          }
+        }}
+      >
+        📍 当前：{roleLabel(currentMessage)} · {treeText(currentMessage)}
+      </button>
+    ) : null
+  const scrollToCurrent = () => {
+    const body = dialogBodyRef.current
+    if (!body || !currentLeafId) {
+      return
+    }
+    const target = body.querySelector<HTMLElement>(
+      `[data-tree-message-id="${CSS.escape(currentLeafId)}"]`
+    )
+    target?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+  }
   const compressedFromIds = useMemo(() => {
     const ids = new Set<string>()
     for (const message of activeSession?.messages ?? []) {
@@ -415,7 +684,40 @@ const TreeOverlay = () => {
     return ids
   }, [activeSession])
   const hasSummaryRoot = roots.some((root) => root.role === 'assistant' && root.summary)
+  const colorsEqual = draftMainColor === draftSideColor
+  const openColorDialog = () => {
+    if (!activeSession || !currentLeafId) {
+      return
+    }
+    setPendingMainLeafId(isOnMain ? mainLeafId : currentLeafId)
+    setDraftMainColor(mainColor)
+    setDraftSideColor(sideColor)
+    setColorTarget('main')
+    setColorOpen(true)
+  }
+  const chooseColor = (target: 'main' | 'side', color: string) => {
+    setColorTarget(target)
+    if (target === 'main') {
+      setDraftMainColor(color)
+    } else {
+      setDraftSideColor(color)
+    }
+  }
+  const saveColors = () => {
+    if (!activeSession || !pendingMainLeafId || draftMainColor === draftSideColor) {
+      return
+    }
+    const saved = setBranchStyle(activeSession.id, {
+      mainLeafId: pendingMainLeafId,
+      mainColor: draftMainColor,
+      sideColor: draftSideColor,
+    })
+    if (saved) {
+      setColorOpen(false)
+    }
+  }
   return (
+    <>
     <div className={styles.overlay} onClick={closePanel}>
       <div className={styles.dialog} onClick={(event) => event.stopPropagation()}>
         <div className={styles.dialogHead}>
@@ -424,11 +726,18 @@ const TreeOverlay = () => {
               ? `分支树（对话较大，只列分支点：${branchGroups.length} 个分支点 / ${activeSession?.messages.length ?? 0} 条消息）`
               : `分支树（${activeSession ? activeSession.messages.length : 0} 条消息；高亮为当前分支，点任意消息可切过去）`}
           </div>
+          <button
+            type="button"
+            className={styles.tool}
+            onClick={() => setCurrentOnly((value) => !value)}
+          >
+            {currentOnly ? '显示全部分支' : '仅看当前分支'}
+          </button>
           <button type="button" className={styles.close} onClick={closePanel}>
             ✕
           </button>
         </div>
-        <div className={styles.dialogBody}>
+        <div className={styles.dialogBody} ref={dialogBodyRef}>
           {activeSession && usageStats.count > 0 ? (
             <div className={styles.muted} style={{ marginBottom: 8 }}>
               本会话合计（含所有分支）：{usageStats.count} 条回答 · 输入{' '}
@@ -436,8 +745,50 @@ const TreeOverlay = () => {
               · 估算 ¥{usageStats.cost.toFixed(2)}
             </div>
           ) : null}
+          {activeSession && currentMessage ? (
+            <button
+              type="button"
+              className={styles.currentLocation}
+              onClick={scrollToCurrent}
+            >
+              📍 当前：{roleLabel(currentMessage)} · {treeText(currentMessage)}
+            </button>
+          ) : null}
           {!activeSession ? (
             <div className={styles.muted}>先打开一个会话。</div>
+          ) : currentOnly ? (
+            path.length === 0 ? (
+              <div className={styles.muted}>暂无消息</div>
+            ) : (
+              <>
+                <div className={styles.muted} style={{ marginBottom: 8 }}>
+                  仅看当前分支：{path.length} 条消息；点任意一条跳到它。
+                </div>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                  {path.map((message, index) => (
+                    <button
+                      key={message.id}
+                      type="button"
+                      className={styles.tool}
+                      data-tree-message-id={message.id}
+                      style={{
+                        width: '100%',
+                        textAlign: 'left',
+                        background: nodeColors.get(message.id),
+                      }}
+                      onClick={() => {
+                        if (activeSession) {
+                          useExtras.getState().requestFocus(activeSession.id, message.id)
+                        }
+                      }}
+                    >
+                      {index + 1}. {message.id === currentLeafId ? '📍 ' : ''}
+                      {roleLabel(message)} · {treeText(message)}
+                    </button>
+                  ))}
+                </div>
+              </>
+            )
           ) : roots.length === 0 ? (
             <div className={styles.muted}>暂无消息</div>
           ) : bigSession ? (
@@ -456,11 +807,19 @@ const TreeOverlay = () => {
                         key={root.id}
                         type="button"
                         className={styles.tool}
-                        style={pathSet.has(root.id) ? { background: '#eef2ff' } : undefined}
+                        data-tree-message-id={root.id}
+                        style={
+                          nodeColors.get(root.id)
+                            ? { background: nodeColors.get(root.id) }
+                            : pathSet.has(root.id)
+                              ? { background: '#eef2ff' }
+                              : undefined
+                        }
                         onClick={() =>
                           useExtras.getState().requestFocus(activeSession.id, root.id)
                         }
                       >
+                        {pin(root.id)}
                         {root.role === 'assistant' && root.summary
                           ? '前情提要'
                           : compressedFromIds.has(root.id) || hasSummaryRoot
@@ -472,10 +831,11 @@ const TreeOverlay = () => {
                   </div>
                 </div>
               ) : null}
+              {currentRow && currentGroupIndex < 0 ? currentRow : null}
               {branchGroups.length === 0 ? (
                 <div className={styles.muted}>这条对话只有一条线，没有分支点。</div>
               ) : (
-                branchGroups.map((group) => (
+                branchGroups.map((group, index) => (
                   <div
                     key={group.parent.id}
                     style={{ borderTop: '1px solid #eee', padding: '6px 0' }}
@@ -483,11 +843,17 @@ const TreeOverlay = () => {
                     <button
                       type="button"
                       className={styles.tool}
+                      data-tree-message-id={group.parent.id}
+                      style={
+                        nodeColors.get(group.parent.id)
+                          ? { background: nodeColors.get(group.parent.id) }
+                          : undefined
+                      }
                       onClick={() =>
                         useExtras.getState().requestFocus(activeSession.id, group.parent.id)
                       }
                     >
-                      分支点：{roleLabel(group.parent)} · {treeText(group.parent)}
+                      {pin(group.parent.id)}分支点：{roleLabel(group.parent)} · {treeText(group.parent)}
                     </button>
                     <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginTop: 4 }}>
                       {group.children.map((child) => (
@@ -495,15 +861,24 @@ const TreeOverlay = () => {
                           key={child.id}
                           type="button"
                           className={styles.tool}
-                          style={pathSet.has(child.id) ? { background: '#eef2ff' } : undefined}
+                          data-tree-message-id={child.id}
+                          style={
+                            nodeColors.get(child.id)
+                              ? { background: nodeColors.get(child.id) }
+                              : pathSet.has(child.id)
+                                ? { background: '#eef2ff' }
+                                : undefined
+                          }
                           onClick={() =>
                             useExtras.getState().requestFocus(activeSession.id, child.id)
                           }
                         >
+                          {pin(child.id)}
                           {roleLabel(child)} · {treeText(child)}
                         </button>
                       ))}
                     </div>
+                    {currentRow && currentGroupIndex === index ? currentRow : null}
                   </div>
                 ))
               )}
@@ -517,6 +892,8 @@ const TreeOverlay = () => {
                 depth={0}
                 childrenMap={childrenMap}
                 pathSet={pathSet}
+                nodeColors={nodeColors}
+                pinnedId={currentLeafId}
               />
             ))
           )}
@@ -551,11 +928,101 @@ const TreeOverlay = () => {
           >
             压缩上下文
           </button>
+          {activeSession && currentLeafId ? (
+            <button type="button" className={styles.tool} onClick={openColorDialog}>
+              {isOnMain ? '主支颜色' : '设本支为主支'}
+            </button>
+          ) : null}
           <span className={styles.muted}>回收站可恢复；预览下次发送内容；压缩把旧轮次压成摘要（旧内容保留在分支树）</span>
         </div>
         <DialogScrollRail />
       </div>
     </div>
+    {colorOpen ? (
+      <Modal
+        title={isOnMain ? '主支颜色' : '设本支为主支'}
+        onClose={() => setColorOpen(false)}
+        footer={
+          <>
+            <button type="button" className={styles.tool} onClick={() => setColorOpen(false)}>
+              取消
+            </button>
+            <button
+              type="button"
+              className={styles.tool}
+              onClick={saveColors}
+              disabled={colorsEqual}
+              style={{ opacity: colorsEqual ? 0.45 : 1 }}
+            >
+              保存
+            </button>
+          </>
+        }
+      >
+        <div className={styles.colorDialog}>
+          <div className={styles.colorLabel}>主支颜色</div>
+          <div
+            className={clsx(
+              styles.colorRow,
+              colorTarget === 'main' && styles.colorRowActive
+            )}
+          >
+            {TREE_COLOR_PALETTE.map((color) => (
+              <button
+                key={`main-${color}`}
+                type="button"
+                className={clsx(styles.swatch, draftMainColor === color && styles.swatchActive)}
+                style={{ background: color }}
+                aria-label={`主支颜色 ${color}`}
+                onClick={() => chooseColor('main', color)}
+              />
+            ))}
+          </div>
+          <div className={styles.colorLabel} style={{ marginTop: 14 }}>
+            侧支颜色
+          </div>
+          <div
+            className={clsx(
+              styles.colorRow,
+              colorTarget === 'side' && styles.colorRowActive
+            )}
+          >
+            {TREE_COLOR_PALETTE.map((color) => (
+              <button
+                key={`side-${color}`}
+                type="button"
+                className={clsx(styles.swatch, draftSideColor === color && styles.swatchActive)}
+                style={{ background: color }}
+                aria-label={`侧支颜色 ${color}`}
+                onClick={() => chooseColor('side', color)}
+              />
+            ))}
+          </div>
+          {colorsEqual ? (
+            <div className={styles.colorConflict}>
+              <div>主支和侧支不能同色，先改一边。</div>
+              <div className={styles.colorConflictActions}>
+                <button
+                  type="button"
+                  className={styles.tool}
+                  onClick={() => setColorTarget('side')}
+                >
+                  改侧支颜色
+                </button>
+                <button
+                  type="button"
+                  className={styles.tool}
+                  onClick={() => setColorTarget('main')}
+                >
+                  回去改主支颜色
+                </button>
+              </div>
+            </div>
+          ) : null}
+        </div>
+      </Modal>
+    ) : null}
+    </>
   )
 }
 
@@ -565,12 +1032,16 @@ const TreeNode = ({
   depth,
   childrenMap,
   pathSet,
+  nodeColors,
+  pinnedId,
 }: {
   sessionId: string
   message: Message
   depth: number
   childrenMap: Map<string | null, Message[]>
   pathSet: Set<string>
+  nodeColors: Map<string, string>
+  pinnedId?: string
 }) => {
   const children = childrenMap.get(message.id) ?? []
   const [open, setOpen] = useState(() => pathSet.has(message.id))
@@ -580,7 +1051,10 @@ const TreeNode = ({
     <div>
       <div
         className={clsx(styles.node, isPath && styles.nodeActive)}
-        style={{ paddingLeft: Math.min(depth, 6) * 12 }}
+        style={{
+          paddingLeft: Math.min(depth, 6) * 12,
+          background: nodeColors.get(message.id),
+        }}
       >
         {children.length > 0 ? (
           <button
@@ -597,12 +1071,16 @@ const TreeNode = ({
         <button
           type="button"
           className={styles.nodeBtn}
+          data-tree-message-id={message.id}
           onClick={() => useExtras.getState().requestFocus(sessionId, message.id)}
         >
           <span className={clsx(styles.role, message.role === 'assistant' && styles.roleAi)}>
             {message.role === 'user' ? '我' : message.role === 'assistant' && message.summary ? '摘要' : 'AI'}
           </span>
-          <span className={styles.nodeText}>{text || '（图片/空）'}</span>
+          <span className={styles.nodeText}>
+            {message.id === pinnedId ? '📍 ' : ''}
+            {text || '（图片/空）'}
+          </span>
           {children.length > 1 ? <span className={styles.badge}>{children.length} 支</span> : null}
         </button>
       </div>
@@ -615,6 +1093,8 @@ const TreeNode = ({
               depth={depth + 1}
               childrenMap={childrenMap}
               pathSet={pathSet}
+              nodeColors={nodeColors}
+              pinnedId={pinnedId}
             />
           ))
         : null}

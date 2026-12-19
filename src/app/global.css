@@ -26,6 +26,7 @@ body {
 
   --scroll-color: rgba(0, 0, 0, 0.08);
   --scroll-color-hover: rgba(0, 0, 0, 0.15);
+  --chat-bg-veil: #fff;
 
   /* 顶栏、余额条、状态提示等外层 UI 不参与拖选；消息正文和输入框单独恢复可选。 */
   -webkit-user-select: none;
@@ -46,6 +47,7 @@ body.dark {
 body[data-ds-dark-theme] {
   --scroll-color: rgba(255, 255, 255, 0.15);
   --scroll-color-hover: rgba(255, 255, 255, 0.24);
+  --chat-bg-veil: #000;
 }
 
 body.change-theme *,

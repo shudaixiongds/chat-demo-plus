@@ -5,7 +5,9 @@ import android.app.Activity;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Intent;
+import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
+import android.content.pm.Signature;
 import android.content.res.Configuration;
 import android.graphics.Color;
 import android.net.Uri;
@@ -30,6 +32,7 @@ import android.speech.tts.UtteranceProgressListener;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.security.MessageDigest;
 import java.util.Locale;
 
 public class MainActivity extends Activity {
@@ -604,6 +607,27 @@ public class MainActivity extends Activity {
                 android.content.pm.PackageInfo info = getPackageManager()
                         .getPackageInfo(getPackageName(), 0);
                 return info.versionName != null ? info.versionName : "";
+            } catch (Exception e) {
+                return "";
+            }
+        }
+
+        @JavascriptInterface
+        public String getSignerSha256() {
+            try {
+                PackageInfo info = getPackageManager()
+                        .getPackageInfo(getPackageName(), PackageManager.GET_SIGNATURES);
+                Signature[] signatures = info.signatures;
+                if (signatures == null || signatures.length == 0) {
+                    return "";
+                }
+                MessageDigest digest = MessageDigest.getInstance("SHA-256");
+                byte[] hash = digest.digest(signatures[0].toByteArray());
+                StringBuilder hex = new StringBuilder(hash.length * 2);
+                for (byte value : hash) {
+                    hex.append(String.format("%02x", value & 0xff));
+                }
+                return hex.toString();
             } catch (Exception e) {
                 return "";
             }
