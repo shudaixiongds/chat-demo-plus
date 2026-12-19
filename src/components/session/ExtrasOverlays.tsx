@@ -9,10 +9,7 @@ import {
 } from 'react'
 import clsx from 'clsx'
 import {
-  DEFAULT_MAIN_COLOR,
-  DEFAULT_SIDE_COLOR,
   getBranchStructure,
-  getMainPathIds,
   getVisibleMessages,
   resolveMainLeafId,
   type BranchInfo,
@@ -25,7 +22,6 @@ import {
   restoreTrashEntry,
   selectSession,
   setBranchLabel,
-  setBranchStyle,
   useChatStore,
 } from '../../services/chat/store.js'
 import {
@@ -264,13 +260,22 @@ const SEARCH_PAGE_SIZE = 40
 
 const collectHits = (session: Session, keyword: string, hits: SearchHit[]) => {
   const structure = getBranchStructure(session)
-  const currentPathIds = new Set(getVisibleMessages(session).map((message) => message.id))
+  const currentPath = getVisibleMessages(session)
+  const currentPathIds = new Set(currentPath.map((message) => message.id))
+  const currentLeafBranchId = structure.nodeBranch.get(currentPath.at(-1)?.id ?? '')
+  const currentLeafBranch = currentLeafBranchId
+    ? structure.byId.get(currentLeafBranchId)
+    : undefined
+  const currentColor =
+    currentLeafBranch && !currentLeafBranch.isMain ? currentLeafBranch.color : undefined
   for (const message of session.messages) {
     const isSummary = message.role === 'assistant' && !!message.summary
     const text = messageTextOf(message) + (isSummary ? '\n前情提要 压缩' : '')
     const index = text.toLowerCase().indexOf(keyword)
     if (index >= 0) {
       const branchId = structure.nodeBranch.get(message.id)
+      const baseColor = branchId ? structure.byId.get(branchId)?.color : undefined
+      const isCurrent = currentPathIds.has(message.id)
       hits.push({
         sessionId: session.id,
         sessionTitle: session.title || '（无标题）',
@@ -279,8 +284,8 @@ const collectHits = (session: Session, keyword: string, hits: SearchHit[]) => {
         summary: isSummary,
         snippet: excerpt(text, index, keyword.length),
         at: message.createdAt,
-        branchColor: branchId ? structure.byId.get(branchId)?.color : undefined,
-        current: currentPathIds.has(message.id),
+        branchColor: baseColor ?? (isCurrent ? currentColor : undefined),
+        current: isCurrent,
       })
     }
   }
@@ -500,16 +505,17 @@ const TreeOverlay = () => {
   const activeSession = useActiveSession()
   const dialogBodyRef = useRef<HTMLDivElement>(null)
   const [currentOnly, setCurrentOnly] = useState(false)
-  const [mainConfirmOpen, setMainConfirmOpen] = useState(false)
   const [branchOpen, setBranchOpen] = useState(false)
   const [branchTargetId, setBranchTargetId] = useState<string | null>(null)
   const [draftBranchName, setDraftBranchName] = useState('')
   const [draftBranchColor, setDraftBranchColor] = useState('')
-  const [branchListOpen, setBranchListOpen] = useState(true)
+  const [usageOpen, setUsageOpen] = useState(false)
+  const [branchMenuOpen, setBranchMenuOpen] = useState(false)
   useEffect(() => {
     setCurrentOnly(false)
-    setMainConfirmOpen(false)
     setBranchOpen(false)
+    setUsageOpen(false)
+    setBranchMenuOpen(false)
   }, [activeSession?.id])
   const path = useMemo(
     () => (activeSession ? getVisibleMessages(activeSession) : []),
@@ -530,13 +536,8 @@ const TreeOverlay = () => {
     return map
   }, [activeSession])
   const roots = childrenMap.get(null) ?? []
-  const mainPathSet = useMemo(
-    () => (activeSession ? getMainPathIds(activeSession) : new Set<string>()),
-    [activeSession]
-  )
   const currentMessage = path.at(-1)
   const currentLeafId = currentMessage?.id
-  const isOnMain = path.length > 0 && path.every((message) => mainPathSet.has(message.id))
   const branchStructure = useMemo(
     () => (activeSession ? getBranchStructure(activeSession) : null),
     [activeSession]
@@ -545,27 +546,13 @@ const TreeOverlay = () => {
     ? branchStructure?.nodeBranch.get(currentLeafId)
     : undefined
   const currentBranch = currentBranchId ? branchStructure?.byId.get(currentBranchId) : undefined
-  const branchNameByRoot = useMemo(() => {
-    const map = new Map<string, string>()
-    for (const branch of branchStructure?.branches ?? []) {
-      if (branch.name) {
-        map.set(branch.id, branch.name)
-      }
-    }
-    return map
-  }, [branchStructure])
-  const branchOrdinal = useMemo(() => {
-    const map = new Map<string, number>()
-    let index = 0
-    for (const branch of branchStructure?.branches ?? []) {
-      if (branch.isMain) {
-        continue
-      }
-      index += 1
-      map.set(branch.id, index)
-    }
-    return map
-  }, [branchStructure])
+  const currentBranchLabel = currentBranch
+    ? currentBranch.name ?? (currentBranch.isMain ? '主支' : '未命名')
+    : undefined
+  const namedBranches = useMemo(
+    () => (branchStructure?.branches ?? []).filter((branch) => branch.ownName),
+    [branchStructure]
+  )
   const nodeColors = useMemo(() => {
     const colors = new Map<string, string>()
     if (!activeSession || !branchStructure) {
@@ -578,8 +565,25 @@ const TreeOverlay = () => {
         colors.set(message.id, color)
       }
     }
+    // 小溪汇大河：当前这条支的颜色沿着当前路径往上，遇到还没上色的父支那段就接着铺；
+    // 碰到已经设过色的父支（或主支绿）就停下，让那个更大的颜色盖住。
+    const currentColor =
+      currentBranch && !currentBranch.isMain ? currentBranch.color : undefined
+    if (currentColor) {
+      for (const message of path) {
+        if (colors.has(message.id)) {
+          continue
+        }
+        const branchId = branchStructure.nodeBranch.get(message.id)
+        const branch = branchId ? branchStructure.byId.get(branchId) : undefined
+        if (!branch || branch.isMain) {
+          continue
+        }
+        colors.set(message.id, currentColor)
+      }
+    }
     return colors
-  }, [activeSession, branchStructure])
+  }, [activeSession, branchStructure, currentBranch, path])
   const usageStats = useMemo(() => {
     let count = 0
     let input = 0
@@ -690,22 +694,14 @@ const TreeOverlay = () => {
     return ids
   }, [activeSession])
   const hasSummaryRoot = roots.some((root) => root.role === 'assistant' && root.summary)
-  const confirmSetMain = () => {
-    if (!activeSession || !currentLeafId) {
-      return
-    }
-    setBranchStyle(activeSession.id, {
-      mainLeafId: currentLeafId,
-      mainColor: activeSession.mainColor ?? DEFAULT_MAIN_COLOR,
-      sideColor: activeSession.sideColor ?? DEFAULT_SIDE_COLOR,
-    })
-    setMainConfirmOpen(false)
-  }
   const openBranchDialog = (branch: BranchInfo) => {
+    chooseBranchTarget(branch)
+    setBranchOpen(true)
+  }
+  const chooseBranchTarget = (branch: BranchInfo) => {
     setBranchTargetId(branch.id)
     setDraftBranchName(branch.ownName ?? '')
     setDraftBranchColor(branch.ownColor ?? '')
-    setBranchOpen(true)
   }
   const saveBranchLabel = () => {
     if (!activeSession || !branchTargetId) {
@@ -722,11 +718,20 @@ const TreeOverlay = () => {
       setBranchOpen(false)
     }
   }
+  const clearBranchLabel = () => {
+    if (!activeSession || !branchTargetId) {
+      return
+    }
+    if (setBranchLabel(activeSession.id, branchTargetId, {})) {
+      setBranchOpen(false)
+    }
+  }
   const jumpToBranch = (branch: BranchInfo) => {
     if (!activeSession) {
       return
     }
-    const target = branch.isMain ? resolveMainLeafId(activeSession) : branch.id
+    const target =
+      branch.leafId ?? (branch.isMain ? resolveMainLeafId(activeSession) : branch.id)
     if (target) {
       useExtras.getState().requestFocus(activeSession.id, target)
     }
@@ -739,8 +744,8 @@ const TreeOverlay = () => {
         <div className={styles.dialogHead}>
           <div className={styles.dialogTitle}>
             {bigSession
-              ? `分支树（对话较大，只列分支点：${branchGroups.length} 个分支点 / ${activeSession?.messages.length ?? 0} 条消息）`
-              : `分支树（${activeSession ? activeSession.messages.length : 0} 条消息；高亮为当前分支，点任意消息可切过去）`}
+              ? `分支树（${branchGroups.length} 个分支点 / ${activeSession?.messages.length ?? 0} 条）`
+              : `分支树（${activeSession ? activeSession.messages.length : 0} 条消息）`}
           </div>
           <button
             type="button"
@@ -749,16 +754,89 @@ const TreeOverlay = () => {
           >
             {currentOnly ? '显示全部分支' : '仅看当前分支'}
           </button>
+          {activeSession && currentBranch ? (
+            <button
+              type="button"
+              className={styles.tool}
+              onClick={() => openBranchDialog(currentBranch)}
+            >
+              命名当前支
+            </button>
+          ) : null}
           <button type="button" className={styles.close} onClick={closePanel}>
             ✕
           </button>
         </div>
         <div className={styles.dialogBody} ref={dialogBodyRef}>
-          {activeSession && usageStats.count > 0 ? (
+          {activeSession && usageOpen && usageStats.count > 0 ? (
             <div className={styles.muted} style={{ marginBottom: 8 }}>
               本会话合计（含所有分支）：{usageStats.count} 条回答 · 输入{' '}
               {usageStats.input.toLocaleString()} tokens · 输出 {usageStats.output.toLocaleString()} tokens
               · 估算 ¥{usageStats.cost.toFixed(2)}
+            </div>
+          ) : null}
+          {activeSession && currentBranch ? (
+            <div className={styles.branchCurrentRow}>
+              <button
+                type="button"
+                className={styles.branchCurrentBtn}
+                onClick={() => setBranchMenuOpen((value) => !value)}
+              >
+                <span
+                  className={clsx(styles.branchDot, !currentBranch.color && styles.branchDotEmpty)}
+                  style={currentBranch.color ? { background: currentBranch.color } : undefined}
+                />
+                当前支：{currentBranchLabel}
+                <span className={styles.branchCaret}>▼</span>
+              </button>
+              {activeSession && usageStats.count > 0 ? (
+                <button
+                  type="button"
+                  className={styles.tool}
+                  title="本会话用量合计"
+                  aria-label="本会话用量合计"
+                  onClick={() => setUsageOpen((value) => !value)}
+                >
+                  🪙
+                </button>
+              ) : null}
+              {branchMenuOpen ? (
+                <>
+                  <div
+                    className={styles.branchMenuBackdrop}
+                    onClick={() => setBranchMenuOpen(false)}
+                  />
+                  <div className={styles.branchMenu}>
+                    {namedBranches.length === 0 ? (
+                      <div className={styles.branchMenuEmpty}>还没有命名的支</div>
+                    ) : (
+                      namedBranches.map((branch) => (
+                        <button
+                          key={branch.id}
+                          type="button"
+                          className={styles.branchMenuItem}
+                          onClick={() => {
+                            setBranchMenuOpen(false)
+                            jumpToBranch(branch)
+                          }}
+                        >
+                          <span
+                            className={clsx(
+                              styles.branchDot,
+                              !branch.color && styles.branchDotEmpty
+                            )}
+                            style={branch.color ? { background: branch.color } : undefined}
+                          />
+                          {branch.ownName}
+                          {branch.isMain ? (
+                            <span className={styles.branchMenuTag}>主支</span>
+                          ) : null}
+                        </button>
+                      ))
+                    )}
+                  </div>
+                </>
+              ) : null}
             </div>
           ) : null}
           {activeSession && currentMessage ? (
@@ -769,54 +847,6 @@ const TreeOverlay = () => {
             >
               📍 当前：{roleLabel(currentMessage)} · {treeText(currentMessage)}
             </button>
-          ) : null}
-          {activeSession && branchStructure && branchStructure.branches.length > 0 ? (
-            <div className={styles.branchList}>
-              <button
-                type="button"
-                className={styles.branchListHead}
-                onClick={() => setBranchListOpen((value) => !value)}
-              >
-                {branchListOpen ? '▾' : '▸'} 分支清单（{branchStructure.branches.length} 条）·
-                点名字跳过去，✎ 起名/选色
-              </button>
-              {branchListOpen ? (
-                <div className={styles.branchRows}>
-                  {branchStructure.branches.map((branch) => (
-                    <div
-                      key={branch.id}
-                      className={styles.branchRow}
-                      style={{ paddingLeft: Math.min(branch.depth, 6) * 12 }}
-                    >
-                      <span
-                        className={clsx(styles.branchDot, !branch.color && styles.branchDotEmpty)}
-                        style={branch.color ? { background: branch.color } : undefined}
-                      />
-                      <button
-                        type="button"
-                        className={styles.branchName}
-                        onClick={() => jumpToBranch(branch)}
-                      >
-                        {branch.name ??
-                          (branch.isMain
-                            ? '主支'
-                            : `未命名支 ${branchOrdinal.get(branch.id) ?? ''}`)}
-                      </button>
-                      {branch.isMain && branch.name ? (
-                        <span className={styles.badge}>主支</span>
-                      ) : null}
-                      <button
-                        type="button"
-                        className={styles.tool}
-                        onClick={() => openBranchDialog(branch)}
-                      >
-                        ✎
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              ) : null}
-            </div>
           ) : null}
           {!activeSession ? (
             <div className={styles.muted}>先打开一个会话。</div>
@@ -850,9 +880,6 @@ const TreeOverlay = () => {
                       }}
                     >
                       {index + 1}. {message.id === currentLeafId ? '📍 ' : ''}
-                      {branchNameByRoot.get(message.id) ? (
-                        <span className={styles.branchTag}>{branchNameByRoot.get(message.id)}</span>
-                      ) : null}
                       {roleLabel(message)} · {treeText(message)}
                     </button>
                   ))}
@@ -891,9 +918,6 @@ const TreeOverlay = () => {
                         }
                       >
                         {pin(root.id)}
-                        {branchNameByRoot.get(root.id) ? (
-                          <span className={styles.branchTag}>{branchNameByRoot.get(root.id)}</span>
-                        ) : null}
                         {root.role === 'assistant' && root.summary
                           ? '前情提要'
                           : compressedFromIds.has(root.id) || hasSummaryRoot
@@ -931,11 +955,6 @@ const TreeOverlay = () => {
                       }
                     >
                       {pin(group.parent.id)}
-                      {branchNameByRoot.get(group.parent.id) ? (
-                        <span className={styles.branchTag}>
-                          {branchNameByRoot.get(group.parent.id)}
-                        </span>
-                      ) : null}
                       分支点：{roleLabel(group.parent)} · {treeText(group.parent)}
                     </button>
                     <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginTop: 4 }}>
@@ -958,11 +977,6 @@ const TreeOverlay = () => {
                           }
                         >
                           {pin(child.id)}
-                          {branchNameByRoot.get(child.id) ? (
-                            <span className={styles.branchTag}>
-                              {branchNameByRoot.get(child.id)}
-                            </span>
-                          ) : null}
                           {roleLabel(child)} · {treeText(child)}
                         </button>
                       ))}
@@ -982,7 +996,6 @@ const TreeOverlay = () => {
                 childrenMap={childrenMap}
                 pathSet={pathSet}
                 nodeColors={nodeColors}
-                branchNames={branchNameByRoot}
                 pinnedId={currentLeafId}
               />
             ))
@@ -992,6 +1005,7 @@ const TreeOverlay = () => {
           style={{
             display: 'flex',
             alignItems: 'center',
+            flexWrap: 'wrap',
             gap: 8,
             padding: '8px 14px',
             borderTop: '1px solid #eee',
@@ -999,84 +1013,41 @@ const TreeOverlay = () => {
         >
           <button
             type="button"
-            className={styles.tool}
+            className={clsx(styles.tool, styles.footerBtn)}
             onClick={() => useExtras.getState().openPanel('trash')}
           >
             回收站（{activeSession?.trash?.length ?? 0}）
           </button>
           <button
             type="button"
-            className={styles.tool}
+            className={clsx(styles.tool, styles.footerBtn)}
             onClick={() => useExtras.getState().openPanel('preview')}
           >
             这轮我看到了什么
           </button>
           <button
             type="button"
-            className={styles.tool}
+            className={clsx(styles.tool, styles.footerBtn)}
             onClick={() => useExtras.getState().openPanel('compress')}
           >
             压缩上下文
           </button>
-          {activeSession && currentBranch ? (
-            <button
-              type="button"
-              className={styles.tool}
-              onClick={() => openBranchDialog(currentBranch)}
-            >
-              命名本支
-            </button>
-          ) : null}
-          {activeSession && currentLeafId && !isOnMain ? (
-            <button
-              type="button"
-              className={styles.tool}
-              onClick={() => setMainConfirmOpen(true)}
-            >
-              设本支为主支
-            </button>
-          ) : null}
           <span className={styles.muted}>回收站可恢复；预览下次发送内容；压缩把旧轮次压成摘要（旧内容保留在分支树）</span>
         </div>
         <DialogScrollRail />
       </div>
     </div>
-    {mainConfirmOpen ? (
-      <Modal
-        title="设本支为主支"
-        onClose={() => setMainConfirmOpen(false)}
-        footer={
-          <>
-            <button
-              type="button"
-              className={styles.tool}
-              onClick={() => setMainConfirmOpen(false)}
-            >
-              取消
-            </button>
-            <button type="button" className={styles.tool} onClick={confirmSetMain}>
-              确定
-            </button>
-          </>
-        }
-      >
-        <div className={styles.colorDialog}>
-          <div style={{ lineHeight: 1.7, fontSize: 13 }}>
-            把当前这条支设为固定的主支参考线。分支的层级、颜色继承和“主支”标记会跟着重新算；
-            旧分支不会删除，还能切回去。
-          </div>
-          <div className={styles.muted} style={{ marginTop: 10, lineHeight: 1.6 }}>
-            切换主支后，分支会按新的主支重新分段，原来设过的名字/颜色可能要再对一下。
-          </div>
-        </div>
-      </Modal>
-    ) : null}
     {branchOpen ? (
       <Modal
         title="给这条支起名 / 选色"
         onClose={() => setBranchOpen(false)}
         footer={
           <>
+            {branchTarget && (branchTarget.ownName || branchTarget.ownColor) ? (
+              <button type="button" className={styles.tool} onClick={clearBranchLabel}>
+                清空名字/颜色
+              </button>
+            ) : null}
             <button type="button" className={styles.tool} onClick={() => setBranchOpen(false)}>
               取消
             </button>
@@ -1096,7 +1067,7 @@ const TreeOverlay = () => {
             onChange={(event) => setDraftBranchName(event.target.value)}
           />
           <div className={styles.muted} style={{ marginTop: 6, lineHeight: 1.6 }}>
-            名字留空 = 沿用父支名字（没有就显示“未命名支”）。
+            名字留空 = 沿用父支名字（没有就显示“未命名”）。
           </div>
           <div className={styles.colorLabel} style={{ marginTop: 14 }}>
             这条支的颜色
@@ -1140,7 +1111,6 @@ const TreeNode = ({
   childrenMap,
   pathSet,
   nodeColors,
-  branchNames,
   pinnedId,
 }: {
   sessionId: string
@@ -1149,7 +1119,6 @@ const TreeNode = ({
   childrenMap: Map<string | null, Message[]>
   pathSet: Set<string>
   nodeColors: Map<string, string>
-  branchNames: Map<string, string>
   pinnedId?: string
 }) => {
   const children = childrenMap.get(message.id) ?? []
@@ -1186,9 +1155,6 @@ const TreeNode = ({
           <span className={clsx(styles.role, message.role === 'assistant' && styles.roleAi)}>
             {message.role === 'user' ? '我' : message.role === 'assistant' && message.summary ? '摘要' : 'AI'}
           </span>
-          {branchNames.get(message.id) ? (
-            <span className={styles.branchTag}>{branchNames.get(message.id)}</span>
-          ) : null}
           <span className={styles.nodeText}>
             {message.id === pinnedId ? '📍 ' : ''}
             {text || '（图片/空）'}
@@ -1206,7 +1172,6 @@ const TreeNode = ({
               childrenMap={childrenMap}
               pathSet={pathSet}
               nodeColors={nodeColors}
-              branchNames={branchNames}
               pinnedId={pinnedId}
             />
           ))

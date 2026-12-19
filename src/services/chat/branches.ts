@@ -172,6 +172,8 @@ export type BranchInfo = {
   name?: string
   /** 实际填底的颜色：主支用主支色；其他支只在自己或祖支（不含主支）设过色时才有。 */
   color?: string
+  /** 这条支自己的线走到头的叶子（非主支沿着最老的儿子继续，不受当前选中影响）。 */
+  leafId?: string
 }
 
 export type BranchStructure = {
@@ -248,11 +250,11 @@ export const getBranchStructure = (session: Session): BranchStructure => {
       }
       return
     }
-    if (children.length === 1) {
-      visit(children[0], branch, false)
-      return
-    }
-    for (const child of children) {
+    // 非主支里，最老的那条子消息继续这条支（和主支一样，原线不断）；
+    // 后来在某个节点另开的版本才是这条支下面的细支。
+    visit(children[0], branch, false)
+    for (let index = 1; index < children.length; index += 1) {
+      const child = children[index]
       visit(child, addBranch(child.id, branch.depth + 1, false, branch.id), false)
     }
   }
@@ -287,6 +289,25 @@ export const getBranchStructure = (session: Session): BranchStructure => {
       ancestor = ancestor.parentId ? branchById.get(ancestor.parentId) : undefined
     }
     branch.color = color
+  }
+
+  const mainLeafId = resolveMainLeafId(session)
+  for (const branch of branches) {
+    if (branch.isMain) {
+      branch.leafId = mainLeafId ?? branch.id
+      continue
+    }
+    let cursor = byId.get(branch.id)
+    let leaf = branch.id
+    while (cursor) {
+      leaf = cursor.id
+      const children = childrenMap.get(cursor.id) ?? []
+      if (children.length === 0) {
+        break
+      }
+      cursor = children[0]
+    }
+    branch.leafId = leaf
   }
 
   return { nodeBranch, branches, byId: branchById }
