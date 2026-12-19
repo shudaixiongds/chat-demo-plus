@@ -799,6 +799,46 @@ export const setBranchStyle = (
   return true
 }
 
+/** 分支树：保存一条支的名字和颜色；传空字符串清空对应项，两项都空就删掉这条记录。 */
+export const setBranchLabel = (
+  sessionId: string,
+  branchId: string,
+  label: { name?: string; color?: string }
+): boolean => {
+  if (get().importingHistory || deletingSessions.has(sessionId)) {
+    return false
+  }
+  if (getStreamController(sessionId)) {
+    return false
+  }
+  const session = getSession(sessionId)
+  if (!session || !session.messages.some((message) => message.id === branchId)) {
+    return false
+  }
+  const name = label.name?.trim()
+  const color = label.color?.trim()
+  updateSession(sessionId, (current) => {
+    const branchLabels = { ...(current.branchLabels ?? {}) }
+    if (name || color) {
+      branchLabels[branchId] = {
+        ...(name ? { name } : {}),
+        ...(color ? { color } : {}),
+      }
+    } else {
+      delete branchLabels[branchId]
+    }
+    const next: Session = { ...current }
+    if (Object.keys(branchLabels).length > 0) {
+      next.branchLabels = branchLabels
+    } else {
+      delete next.branchLabels
+    }
+    return next
+  })
+  persist(sessionId)
+  return true
+}
+
 /** 继续最后一条未完成的回答：保留原消息与开关，仅将新流的内容追加到原块之后。 */
 export const continueReply = (sessionId: string, messageId: string) => {
   if (get().importingHistory || deletingSessions.has(sessionId)) {

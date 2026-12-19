@@ -24,6 +24,16 @@ export type SessionIndexEntry = {
   updated_at: Iso8601Utc
 }
 
+/** 本应用扩展的分支树信息；键是重编号后的消息 id。官方 App 会忽略这个额外字段。 */
+export type PlusBranchExtras = {
+  /** 主支落点（消息 id） */
+  mainLeafId?: number
+  mainColor?: string
+  sideColor?: string
+  /** 支根消息 id（字符串）→ 该支自己的名字/颜色 */
+  branchLabels?: Record<string, { name?: string; color?: string }>
+}
+
 /** chat_sessions/{session_id}.json */
 export type SessionFile = {
   id: string
@@ -35,6 +45,8 @@ export type SessionFile = {
   updated_at: Iso8601Utc
   /** 消息树，分支靠 parent_id */
   messages: ChatMessage[]
+  /** 可选：Chat Demo Plus 的分支树配色/名字，官方导出来源没有这个字段 */
+  chat_demo_plus?: PlusBranchExtras
 }
 
 export type ChatRole = 'USER' | 'ASSISTANT'

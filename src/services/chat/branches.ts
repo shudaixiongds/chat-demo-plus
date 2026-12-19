@@ -1,4 +1,4 @@
-import type { Message, Session } from './types.js'
+import type { BranchLabel, Message, Session } from './types.js'
 
 /** 分支树主支/侧支的默认浅色。 */
 export const DEFAULT_MAIN_COLOR = '#DDEFE3'
@@ -155,6 +155,141 @@ export const appendBranch = (
     mainLeafId = getVisibleMessages(next).at(-1)?.id
   }
   return mainLeafId ? { ...next, mainLeafId } : next
+}
+
+export type BranchInfo = {
+  /** 支根消息 id；主支的根是主支的根消息。 */
+  id: string
+  /** 父支根 id；主支为 null。 */
+  parentId: string | null
+  /** 主支为 0，每从岔口分出去一级 +1。 */
+  depth: number
+  isMain: boolean
+  /** 这一支自己设的名字/颜色（不含继承）。 */
+  ownName?: string
+  ownColor?: string
+  /** 实际显示的名字：自己没起名就沿用最近起了名的祖支。 */
+  name?: string
+  /** 实际填底的颜色：主支用主支色；其他支只在自己或祖支（不含主支）设过色时才有。 */
+  color?: string
+}
+
+export type BranchStructure = {
+  /** 消息 id → 所属支根消息 id（显示名字/颜色时取这条支）。 */
+  nodeBranch: Map<string, string>
+  /** 全部支，父支排在子支前面。 */
+  branches: BranchInfo[]
+  byId: Map<string, BranchInfo>
+}
+
+/**
+ * 按主支把对话划成“支”：主支固定参考线；从主支岔出去的、以及支上再岔出去的，
+ * 每个岔口之后的第一条消息各开一条新支。支根存名字/颜色，子支可另设；颜色从岔口往下传，不传进主支。
+ */
+export const getBranchStructure = (session: Session): BranchStructure => {
+  const byId = new Map(session.messages.map((message) => [message.id, message]))
+  const childrenMap = new Map<string | null, Message[]>()
+  for (const message of session.messages) {
+    const key = message.parentId ?? null
+    const list = childrenMap.get(key)
+    if (list) {
+      list.push(message)
+    } else {
+      childrenMap.set(key, [message])
+    }
+  }
+  const mainPathIds = getMainPathIds(session)
+  let mainRootId: string | null = null
+  let mainCursor = byId.get(resolveMainLeafId(session) ?? '')
+  while (mainCursor) {
+    mainRootId = mainCursor.id
+    mainCursor = mainCursor.parentId ? byId.get(mainCursor.parentId) : undefined
+  }
+
+  const branches: BranchInfo[] = []
+  const branchById = new Map<string, BranchInfo>()
+  const nodeBranch = new Map<string, string>()
+
+  const addBranch = (
+    id: string,
+    depth: number,
+    isMain: boolean,
+    parentId: string | null
+  ): BranchInfo => {
+    const label: BranchLabel | undefined = session.branchLabels?.[id]
+    const ownName = label?.name?.trim() || undefined
+    const ownColor = label?.color?.trim() || undefined
+    const info: BranchInfo = {
+      id,
+      parentId,
+      depth,
+      isMain,
+      ...(ownName ? { ownName } : {}),
+      ...(ownColor ? { ownColor } : {}),
+    }
+    branches.push(info)
+    branchById.set(id, info)
+    return info
+  }
+
+  const visit = (message: Message, branch: BranchInfo, onMainPath: boolean) => {
+    nodeBranch.set(message.id, branch.id)
+    const children = childrenMap.get(message.id) ?? []
+    if (children.length === 0) {
+      return
+    }
+    if (onMainPath) {
+      for (const child of children) {
+        if (mainPathIds.has(child.id)) {
+          visit(child, branch, true)
+        } else {
+          visit(child, addBranch(child.id, branch.depth + 1, false, branch.id), false)
+        }
+      }
+      return
+    }
+    if (children.length === 1) {
+      visit(children[0], branch, false)
+      return
+    }
+    for (const child of children) {
+      visit(child, addBranch(child.id, branch.depth + 1, false, branch.id), false)
+    }
+  }
+
+  for (const root of childrenMap.get(null) ?? []) {
+    if (root.id === mainRootId) {
+      visit(root, addBranch(root.id, 0, true, null), true)
+    } else {
+      visit(root, addBranch(root.id, 1, false, null), false)
+    }
+  }
+
+  for (const branch of branches) {
+    let name = branch.ownName
+    let parent = branch.parentId ? branchById.get(branch.parentId) : undefined
+    while (!name && parent) {
+      if (parent.ownName) {
+        name = parent.ownName
+        break
+      }
+      parent = parent.parentId ? branchById.get(parent.parentId) : undefined
+    }
+    branch.name = name
+    if (branch.isMain) {
+      branch.color = branch.ownColor ?? session.mainColor ?? DEFAULT_MAIN_COLOR
+      continue
+    }
+    let color = branch.ownColor
+    let ancestor = branch.parentId ? branchById.get(branch.parentId) : undefined
+    while (!color && ancestor && !ancestor.isMain) {
+      color = ancestor.ownColor
+      ancestor = ancestor.parentId ? branchById.get(ancestor.parentId) : undefined
+    }
+    branch.color = color
+  }
+
+  return { nodeBranch, branches, byId: branchById }
 }
 
 /** 仅允许切换当前路径上某一节点的兄弟版本，恢复该版本已选中的后续分支。 */

@@ -4,6 +4,7 @@ import {
   type ChatMessage,
   type FileEntry,
   type Fragment,
+  type PlusBranchExtras,
   type SearchResult,
   type SessionFile,
   type SessionIndexEntry,
@@ -249,8 +250,52 @@ export const readSessionIndex: Read<SessionIndexEntry[]> = list((value) => {
   }
 })
 
+/** 读取本应用的分支树扩展；格式不对时当作没有扩展，不让整份归档失败。 */
+const plusExtras = (value: unknown): PlusBranchExtras | undefined => {
+  if (value === undefined) {
+    return undefined
+  }
+  try {
+    const item = record(value)
+    const extras: PlusBranchExtras = {}
+    if (item.mainLeafId !== undefined) {
+      extras.mainLeafId = count(item.mainLeafId)
+    }
+    if (item.mainColor !== undefined) {
+      extras.mainColor = string(item.mainColor)
+    }
+    if (item.sideColor !== undefined) {
+      extras.sideColor = string(item.sideColor)
+    }
+    if (item.branchLabels !== undefined) {
+      const labels: NonNullable<PlusBranchExtras['branchLabels']> = {}
+      for (const [key, raw] of Object.entries(record(item.branchLabels))) {
+        if (!/^\d+$/.test(key)) {
+          continue
+        }
+        const label = record(raw)
+        const entry: { name?: string; color?: string } = {}
+        if (label.name !== undefined) {
+          entry.name = string(label.name)
+        }
+        if (label.color !== undefined) {
+          entry.color = string(label.color)
+        }
+        if (entry.name || entry.color) {
+          labels[key] = entry
+        }
+      }
+      extras.branchLabels = labels
+    }
+    return extras
+  } catch {
+    return undefined
+  }
+}
+
 export const readSessionFile: Read<SessionFile> = (value) => {
   const item = record(value)
+  const extras = plusExtras(item.chat_demo_plus)
   return {
     id: sessionId(item.id),
     title: nullable(string)(item.title),
@@ -259,5 +304,6 @@ export const readSessionFile: Read<SessionFile> = (value) => {
     inserted_at: time(item.inserted_at),
     updated_at: time(item.updated_at),
     messages: list(message)(item.messages),
+    ...(extras ? { chat_demo_plus: extras } : {}),
   }
 }

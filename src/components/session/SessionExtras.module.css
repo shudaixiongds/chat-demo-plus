@@ -210,7 +210,110 @@
 }
 
 .nodeActive {
-  background: #eef2ff;
+  outline: 2px solid #4d6bfe;
+  outline-offset: -1px;
+}
+
+.branchList {
+  margin-bottom: 8px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid #eee;
+}
+
+.branchListHead {
+  display: block;
+  width: 100%;
+  padding: 0 0 6px;
+  border: none;
+  background: transparent;
+  color: #777;
+  font-size: 12px;
+  line-height: 18px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.branchListHead:hover {
+  color: #333;
+}
+
+.branchRows {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.branchRow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 24px;
+}
+
+.branchDot {
+  width: 10px;
+  height: 10px;
+  flex: 0 0 10px;
+  border: 1px solid rgba(127, 127, 127, 0.35);
+  border-radius: 50%;
+}
+
+.branchDotEmpty {
+  background: transparent;
+  border-style: dashed;
+}
+
+.branchName {
+  flex: 1;
+  min-width: 0;
+  padding: 2px 0;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font-size: 12px;
+  line-height: 1.4;
+  text-align: left;
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.branchName:hover {
+  color: #4d6bfe;
+}
+
+.branchTag {
+  flex: 0 0 auto;
+  padding: 0 5px;
+  border: 1px solid rgba(77, 107, 254, 0.35);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.55);
+  color: #3f4ea8;
+  font-size: 10px;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+.branchInput {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid #ddd;
+  border-radius: 8px;
+  background: #fff;
+  color: #222;
+  font-size: 14px;
+}
+
+.branchInput:focus {
+  border-color: #4d6bfe;
+  outline: 2px solid rgba(77, 107, 254, 0.2);
+}
+
+.branchDefaultActive {
+  outline: 2px solid #4d6bfe;
+  outline-offset: 1px;
 }
 
 .toggle {
@@ -275,6 +378,24 @@
   flex: 0 0 auto;
   font-size: 10px;
   color: #999;
+}
+
+.currentLocation {
+  display: block;
+  width: 100%;
+  margin-bottom: 8px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: #777;
+  font-size: 12px;
+  line-height: 18px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.currentLocation:hover {
+  color: #333;
 }
 
 .colorDialog {

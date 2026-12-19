@@ -125,6 +125,12 @@ export type TrashEntry = {
   deletedAt: number
 }
 
+/** 一条分支的名字和颜色；键是支的根消息 id（主支是根消息，其他支是从岔口出去后的第一条消息）。空字符串表示不设。 */
+export type BranchLabel = {
+  name?: string
+  color?: string
+}
+
 export type Session = {
   id: string
   title: string
@@ -138,8 +144,10 @@ export type Session = {
   mainLeafId?: string
   /** 分支树主支颜色（浅色）；缺省为 DEFAULT_MAIN_COLOR。 */
   mainColor?: string
-  /** 分支树侧支颜色（浅色）；缺省为 DEFAULT_SIDE_COLOR。 */
+  /** 旧版侧支颜色；v4.12 起“当前”改用线框高亮，不再用侧支颜色填底。保留字段用于兼容旧数据。 */
   sideColor?: string
+  /** 各支自己设的名字/颜色；没设的支不填底，名字/颜色沿父支往下传（颜色不穿过主支）。 */
+  branchLabels?: Record<string, BranchLabel>
   /** 回收站（按删除顺序）；内容本身仍保留在 messages 的旁支里。 */
   trash?: TrashEntry[]
 }

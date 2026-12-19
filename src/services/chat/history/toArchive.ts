@@ -8,6 +8,7 @@ import type {
   ChatMessageStatus,
   FileEntry,
   Fragment,
+  PlusBranchExtras,
   SessionFile,
   SessionIndexEntry,
 } from './format.js'
@@ -256,6 +257,34 @@ export const toSessionFile = (original: Session, exportImage: ExportImage): Sess
     }
   })
   const current = getVisibleMessages(session).at(-1)
+  const branchLabels: NonNullable<PlusBranchExtras['branchLabels']> = {}
+  for (const [messageId, label] of Object.entries(session.branchLabels ?? {})) {
+    const numericId = ids.get(messageId)
+    if (numericId === undefined) {
+      continue
+    }
+    const name = label.name?.trim()
+    const color = label.color?.trim()
+    if (name || color) {
+      branchLabels[String(numericId)] = {
+        ...(name ? { name } : {}),
+        ...(color ? { color } : {}),
+      }
+    }
+  }
+  const extras: PlusBranchExtras = {
+    ...(session.mainLeafId && ids.has(session.mainLeafId)
+      ? { mainLeafId: ids.get(session.mainLeafId) }
+      : {}),
+    ...(session.mainColor ? { mainColor: session.mainColor } : {}),
+    ...(session.sideColor ? { sideColor: session.sideColor } : {}),
+    ...(Object.keys(branchLabels).length > 0 ? { branchLabels } : {}),
+  }
+  const hasExtras =
+    extras.mainLeafId !== undefined ||
+    extras.mainColor !== undefined ||
+    extras.sideColor !== undefined ||
+    extras.branchLabels !== undefined
   return {
     id: session.id,
     title: session.title || null,
@@ -265,6 +294,7 @@ export const toSessionFile = (original: Session, exportImage: ExportImage): Sess
     inserted_at: iso(session.createdAt),
     updated_at: iso(session.updatedAt),
     messages,
+    ...(hasExtras ? { chat_demo_plus: extras } : {}),
   }
 }
 

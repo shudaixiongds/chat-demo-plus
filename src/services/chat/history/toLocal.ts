@@ -274,7 +274,27 @@ const buildTree = (file: SessionFile): Pick<Session, 'messages' | 'rootMessageId
 /** 转换单个会话，并列出本会话目录下需要从 ZIP 读取的图片。 */
 export const toLocalSession = (file: SessionFile): LocalSession => {
   const tree = buildTree(file)
-  const mainLeafId = latestLeafId(tree.messages)
+  const extras = file.chat_demo_plus
+  const knownIds = new Set(tree.messages.map((message) => message.id))
+  const extendedMainLeafId =
+    extras?.mainLeafId !== undefined && knownIds.has(String(extras.mainLeafId))
+      ? String(extras.mainLeafId)
+      : undefined
+  const mainLeafId = extendedMainLeafId ?? latestLeafId(tree.messages)
+  const branchLabels: NonNullable<Session['branchLabels']> = {}
+  for (const [messageId, label] of Object.entries(extras?.branchLabels ?? {})) {
+    if (!knownIds.has(messageId)) {
+      continue
+    }
+    const name = label.name?.trim()
+    const color = label.color?.trim()
+    if (name || color) {
+      branchLabels[messageId] = {
+        ...(name ? { name } : {}),
+        ...(color ? { color } : {}),
+      }
+    }
+  }
   const session: Session = {
     id: file.id,
     // 空标题按「新对话」显示，导出时还原为 null。
@@ -283,6 +303,9 @@ export const toLocalSession = (file: SessionFile): LocalSession => {
     updatedAt: time(file.updated_at),
     ...tree,
     ...(mainLeafId ? { mainLeafId } : {}),
+    ...(extras?.mainColor ? { mainColor: extras.mainColor } : {}),
+    ...(extras?.sideColor ? { sideColor: extras.sideColor } : {}),
+    ...(Object.keys(branchLabels).length > 0 ? { branchLabels } : {}),
   }
   const images = new Map<string, string>()
   for (const message of file.messages) {
