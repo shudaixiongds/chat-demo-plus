@@ -85,6 +85,8 @@ export type AssistantMessage = MessageBranch & {
   search?: boolean
   /** 本轮请求的系统信息快照；各回答版本独立保存，续写沿用。历史消息中缺省的快照保持为空。 */
   latestReminder?: string
+  /** 本轮回答请求时实际发生的 MCP 检索结果（不是自动 hold 写入）。历史消息可能没有。 */
+  mcpInjection?: McpInjection
   /** 是否允许作为续写前缀；仍需满足回复状态与内容限制。 */
   prefix: boolean
   /** 压缩上下文生成的「前情提要」卡；会附在系统提示词后，本身不按普通回答回传。 */
@@ -115,6 +117,21 @@ export type AssistantMessage = MessageBranch & {
 
 export type Message = UserMessage | AssistantMessage
 
+/** 一次回答请求实际发生的 MCP 记忆检索结果（自动 hold 写入不算注入）。 */
+export type McpInjection = {
+  /** 极短的服务名，如 ob。 */
+  shortName: string
+  serverName?: string
+  /** injected：检索到并注入；empty：触发了但没检索到；failed：触发但出错。 */
+  status: 'injected' | 'empty' | 'failed'
+  /** 返回内容大约分成多少段（由空行分段估算）。 */
+  count?: number
+  error?: string
+  /** 实际拼进系统提示词的记忆原文；empty/failed 时为空。 */
+  text?: string
+  at: number
+}
+
 /** 回收站条目：只引用会话里仍保留的消息（删除不真删内容），记录删除时前面的消息以便恢复。 */
 export type TrashEntry = {
   id: string
@@ -125,10 +142,14 @@ export type TrashEntry = {
   deletedAt: number
 }
 
-/** 一条分支的名字和颜色；键是支的根消息 id（主支是根消息，其他支是从岔口出去后的第一条消息）。空字符串表示不设。 */
+/** 一条分支自己的名字和颜色；键是支的根消息 id（主支是根消息，其他支是从岔口出去后的第一条消息）。 */
 export type BranchLabel = {
   name?: string
   color?: string
+  /** 这条支自己设色的时间；同一距离多个自设色支并列时，先设色的优先。没有则退回支根消息时间。 */
+  colorSetAt?: number
+  /** 旧版在「名字跟随」打开时给新建子支留下的标记；现在是否跟随由 Session.nameFollow 决定，保留字段用于兼容旧数据。 */
+  followParent?: boolean
 }
 
 export type Session = {
@@ -146,8 +167,10 @@ export type Session = {
   mainColor?: string
   /** 旧版侧支颜色；v4.12 起“当前”改用线框高亮，不再用侧支颜色填底。保留字段用于兼容旧数据。 */
   sideColor?: string
-  /** 各支自己设的名字/颜色；没设的支不填底，名字/颜色沿父支往下传（颜色不穿过主支）。 */
+  /** 各支自己设的名字/颜色。颜色由「离自己最近的子支自设色」沿共享河段往上填，不向下传。 */
   branchLabels?: Record<string, BranchLabel>
+  /** 会话级名字跟随开关：打开后所有没自己名字/颜色的子支（已有的和以后新建的）都跟父支的显示名和父支自身颜色；关闭后都不跟。自己的名字/颜色优先。 */
+  nameFollow?: boolean
   /** 回收站（按删除顺序）；内容本身仍保留在 messages 的旁支里。 */
   trash?: TrashEntry[]
 }

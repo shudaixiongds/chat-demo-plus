@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import type { McpInjection } from './types.js'
 
 const ENABLED_KEY = 'dsh-ext:mcp-enabled'
 const URL_KEY = 'dsh-ext:mcp-url'
@@ -343,12 +344,42 @@ export const testMcpConnection = async (): Promise<McpTestResult> => {
   return { tools, server: active.serverName }
 }
 
-/** 提问前检索记忆：调用 Ombre 的 breath；任何失败都静默返回空串，不影响聊天。 */
-export const retrieveMemories = async (query: string): Promise<string> => {
+/** MCP 服务名 → 回答底下显示的小标签。Ombre 固定 ob；其他服务取名字里最前一段。 */
+export const mcpShortName = (serverName?: string): string => {
+  const name = (serverName ?? '').trim()
+  if (/ombre/i.test(name)) {
+    return 'ob'
+  }
+  const cleaned = name
+    .replace(/\bmcp\b/gi, '')
+    .replace(/\bserver\b/gi, '')
+    .trim()
+  const first = cleaned.split(/[\s_-]+/).filter(Boolean)[0]
+  return (first ?? 'mcp').slice(0, 8)
+}
+
+const countMemoryBlocks = (text: string): number =>
+  text
+    .split(/\n\s*\n/)
+    .map((part) => part.trim())
+    .filter(Boolean).length
+
+export type McpRetrieveResult = {
+  /** 这次请求是否真的触发了 MCP 检索（关闭/未配置/关掉自动检索时为 false）。 */
+  triggered: boolean
+  text: string
+  injection?: McpInjection
+}
+
+/** 提问前检索记忆：调用 Ombre 的 breath；失败不影响聊天，但把结果结构化留给回答标注。 */
+export const retrieveMemories = async (query: string): Promise<McpRetrieveResult> => {
   const settings = useMcpSettings.getState()
   if (!settings.enabled || !settings.url.trim() || !settings.autoRetrieve) {
-    return ''
+    return { triggered: false, text: '' }
   }
+  const at = Date.now()
+  const knownName = session?.serverName
+  const fallbackName = knownName
   try {
     const args: Record<string, unknown> = { max_results: 3 }
     const trimmed = query.trim()
@@ -356,15 +387,54 @@ export const retrieveMemories = async (query: string): Promise<string> => {
       args.query = trimmed.slice(0, 500)
     }
     const { text, isError } = await callTool('breath', args, 8000)
-    if (isError || !text) {
-      return ''
+    const serverName = session?.serverName ?? fallbackName
+    const base = {
+      shortName: mcpShortName(serverName),
+      ...(serverName ? { serverName } : {}),
+      at,
     }
-    if (/未找到|没有找到|没有相关|暂无/.test(text)) {
-      return ''
+    if (isError) {
+      return {
+        triggered: true,
+        text: '',
+        injection: {
+          ...base,
+          status: 'failed',
+          error: text.slice(0, 200) || 'MCP 工具返回错误',
+        },
+      }
     }
-    return text
-  } catch {
-    return ''
+    if (!text || /未找到|没有找到|没有相关|暂无/.test(text)) {
+      return {
+        triggered: true,
+        text: '',
+        injection: { ...base, status: 'empty', count: 0 },
+      }
+    }
+    return {
+      triggered: true,
+      text,
+      injection: {
+        ...base,
+        status: 'injected',
+        count: countMemoryBlocks(text),
+        text,
+      },
+    }
+  } catch (error) {
+    const serverName = session?.serverName ?? fallbackName
+    const message = error instanceof Error ? error.message : 'MCP 检索失败'
+    return {
+      triggered: true,
+      text: '',
+      injection: {
+        shortName: mcpShortName(serverName),
+        ...(serverName ? { serverName } : {}),
+        status: 'failed',
+        error: message.slice(0, 200),
+        at,
+      },
+    }
   }
 }
 

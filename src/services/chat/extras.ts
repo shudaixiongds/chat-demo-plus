@@ -12,11 +12,15 @@ export type ExtrasPanel =
   | null
 
 export type FocusTarget = { sessionId: string; messageId: string; nonce: number }
+export type AnswerPreviewTarget = { sessionId: string; messageId: string }
 
 type ExtrasState = {
   panel: ExtrasPanel
   focus: FocusTarget | null
+  /** 从某条回答的 MCP 小标签打开「这轮我看到了什么」时，显示那条回答的注入记录。 */
+  previewAnswer: AnswerPreviewTarget | null
   openPanel: (panel: ExtrasPanel) => void
+  openAnswerPreview: (sessionId: string, messageId: string) => void
   requestFocus: (sessionId: string, messageId: string) => void
   clearFocus: () => void
 }
@@ -26,9 +30,12 @@ let nonceSeq = 0
 export const useExtras = create<ExtrasState>((set) => ({
   panel: null,
   focus: null,
-  openPanel: (panel) => set({ panel }),
+  previewAnswer: null,
+  openPanel: (panel) => set({ panel, previewAnswer: null }),
+  openAnswerPreview: (sessionId, messageId) =>
+    set({ panel: 'preview', previewAnswer: { sessionId, messageId } }),
   requestFocus: (sessionId, messageId) =>
-    set({ focus: { sessionId, messageId, nonce: ++nonceSeq }, panel: null }),
+    set({ focus: { sessionId, messageId, nonce: ++nonceSeq }, panel: null, previewAnswer: null }),
   clearFocus: () => set({ focus: null }),
 }))
 

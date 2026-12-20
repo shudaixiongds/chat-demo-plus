@@ -118,6 +118,7 @@
 
 .dialogHead {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
   padding: 12px 14px;
@@ -126,6 +127,7 @@
 
 .dialogTitle {
   flex: 1;
+  min-width: 160px;
   font-size: 14px;
   font-weight: 600;
 }
@@ -137,6 +139,14 @@
   cursor: pointer;
   color: #666;
   padding: 2px 6px;
+}
+
+.branchTreeActions {
+  display: flex;
+  flex: 0 0 100%;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
 }
 
 .dialogBody {
@@ -228,18 +238,25 @@
 }
 
 .branchCurrentRow {
-  position: relative;
+  position: sticky;
+  top: 0;
+  z-index: 3;
   display: flex;
   align-items: center;
   gap: 8px;
   margin-bottom: 8px;
+  padding: 2px 0 6px;
+  background: #fff;
 }
 
 .branchCurrentBtn {
   display: inline-flex;
+  flex: 1 1 auto;
   align-items: center;
   gap: 6px;
-  max-width: 100%;
+  min-width: 0;
+  width: 100%;
+  max-width: none;
   padding: 4px 8px;
   border: 1px solid #e3e3e3;
   border-radius: 8px;
@@ -247,11 +264,33 @@
   color: #333;
   font-size: 12px;
   line-height: 1.4;
+  white-space: nowrap;
+  overflow: hidden;
   cursor: pointer;
 }
 
 .branchCurrentBtn:hover {
   background: #f2f5ff;
+}
+
+.branchCurrentText {
+  display: flex;
+  flex: 1 1 0;
+  align-items: center;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.branchCurrentPrefix {
+  flex: 0 0 auto;
+}
+
+.branchCurrentName {
+  flex: 1 1 0;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
 }
 
 .branchCaret {
@@ -285,10 +324,19 @@
   box-shadow: 0 6px 18px rgba(0, 0, 0, 0.14);
 }
 
+.branchMenuRow {
+  display: flex;
+  align-items: stretch;
+  gap: 2px;
+  min-width: 0;
+}
+
 .branchMenuItem {
   display: flex;
   align-items: center;
   gap: 6px;
+  flex: 1 1 auto;
+  min-width: 0;
   width: 100%;
   padding: 6px 8px;
   border: none;
@@ -299,6 +347,42 @@
   line-height: 1.4;
   text-align: left;
   cursor: pointer;
+}
+
+.branchMenuName {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.branchLocateBtn {
+  flex: 0 0 auto;
+  padding: 0 7px;
+  border: 1px solid #d7dcf5;
+  border-radius: 6px;
+  background: #f7f8ff;
+  color: #4d5b9e;
+  font-size: 10px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.branchLocateBtn:hover {
+  background: #eef2ff;
+  border-color: #bac7fb;
+}
+
+.branchWindowBar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 8px;
+  color: #888;
+  font-size: 12px;
+  line-height: 1.5;
 }
 
 .branchMenuItem:hover {
@@ -345,6 +429,65 @@
 .branchDefaultActive {
   outline: 2px solid #4d6bfe;
   outline-offset: 1px;
+}
+
+.branchFollowOn {
+  background: #eef2ff;
+  border-color: #4d6bfe;
+  color: #3550c8;
+  outline: 2px solid rgba(77, 107, 254, 0.2);
+  outline-offset: 1px;
+}
+
+.branchChip {
+  flex: 0 1 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 56%;
+  padding: 2px 8px;
+  border: 1px solid #e3e3e3;
+  border-radius: 999px;
+  background: #fafafa;
+  color: #555;
+  font-size: 11px;
+  line-height: 1.4;
+  cursor: pointer;
+}
+
+.branchChip:hover {
+  background: #eef2ff;
+  border-color: #c9d4ff;
+  color: #3550c8;
+}
+
+.branchChip[data-located='true'] {
+  background: #eef2ff;
+  border-color: #4d6bfe;
+  color: #3550c8;
+  outline: 2px solid rgba(77, 107, 254, 0.45);
+  outline-offset: 2px;
+}
+
+.branchChipEmpty {
+  color: #888;
+}
+
+.branchChipName {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.branchFollowTag {
+  flex: 0 0 auto;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: #eef2ff;
+  color: #4d5b9e;
+  font-size: 9px;
+  line-height: 1.5;
 }
 
 .branchLevelRow {
@@ -564,4 +707,144 @@
   color: #d33;
   font-size: 12px;
   margin-top: 4px;
+}
+
+.branchColored {
+  background-color: var(--branch-bg);
+}
+
+/* 内部面板（分支树 / 搜索 / 回收站 / 预览 / 收藏等）跟随夜间主题。 */
+:global(body[data-ds-dark-theme]) .branchColored {
+  background-color: var(--branch-bg);
+  background-image: linear-gradient(rgba(18, 20, 24, 0.64), rgba(18, 20, 24, 0.64));
+}
+
+:global(body[data-ds-dark-theme]) .popover,
+:global(body[data-ds-dark-theme]) .dialog {
+  background: var(--dsw-alias-bg-layer-2);
+  color: var(--dsw-alias-label-primary);
+  border-color: var(--dsw-alias-border-l2);
+}
+
+:global(body[data-ds-dark-theme]) .dialogHead,
+:global(body[data-ds-dark-theme]) .divider {
+  border-color: var(--dsw-alias-border-l2);
+}
+
+:global(body[data-ds-dark-theme]) .close,
+:global(body[data-ds-dark-theme]) .muted,
+:global(body[data-ds-dark-theme]) .resultTitle,
+:global(body[data-ds-dark-theme]) .branchMenuEmpty,
+:global(body[data-ds-dark-theme]) .branchWindowBar,
+:global(body[data-ds-dark-theme]) .badge,
+:global(body[data-ds-dark-theme]) .toggle,
+:global(body[data-ds-dark-theme]) .branchCaret,
+:global(body[data-ds-dark-theme]) .branchChipEmpty,
+:global(body[data-ds-dark-theme]) .currentLocation,
+:global(body[data-ds-dark-theme]) .colorLabel {
+  color: var(--dsw-alias-label-secondary);
+}
+
+:global(body[data-ds-dark-theme]) .resultSnippet,
+:global(body[data-ds-dark-theme]) .branchMenuItem,
+:global(body[data-ds-dark-theme]) .branchCurrentBtn,
+:global(body[data-ds-dark-theme]) .branchInput,
+:global(body[data-ds-dark-theme]) .searchInput,
+:global(body[data-ds-dark-theme]) .warnInput {
+  color: var(--dsw-alias-label-primary);
+}
+
+:global(body[data-ds-dark-theme]) .searchInput,
+:global(body[data-ds-dark-theme]) .branchInput,
+:global(body[data-ds-dark-theme]) .warnInput {
+  border-color: var(--dsw-alias-border-l2);
+  background: var(--dsw-alias-bg-base);
+}
+
+:global(body[data-ds-dark-theme]) .branchCurrentRow {
+  background: var(--dsw-alias-bg-layer-2);
+}
+
+:global(body[data-ds-dark-theme]) .branchCurrentBtn,
+:global(body[data-ds-dark-theme]) .branchMenu,
+:global(body[data-ds-dark-theme]) .branchChip {
+  border-color: var(--dsw-alias-border-l2);
+  background: var(--dsw-alias-bg-layer-3);
+}
+
+:global(body[data-ds-dark-theme]) .branchMenu {
+  border-color: var(--dsw-alias-border-l2);
+}
+
+:global(body[data-ds-dark-theme]) .result:hover,
+:global(body[data-ds-dark-theme]) .branchMenuItem:hover,
+:global(body[data-ds-dark-theme]) .branchCurrentBtn:hover,
+:global(body[data-ds-dark-theme]) .branchChip:hover,
+:global(body[data-ds-dark-theme]) .favItem:hover,
+:global(body[data-ds-dark-theme]) .nodeBtn:hover {
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+:global(body[data-ds-dark-theme]) .branchChip:hover {
+  border-color: var(--dsw-alias-border-l3);
+  color: var(--dsw-alias-label-primary);
+}
+
+:global(body[data-ds-dark-theme]) .branchFollowTag,
+:global(body[data-ds-dark-theme]) .branchMenuTag,
+:global(body[data-ds-dark-theme]) .branchLocateBtn {
+  border-color: var(--dsw-alias-border-l2);
+  background: var(--dsw-alias-bg-base);
+  color: var(--dsw-alias-label-secondary);
+}
+
+:global(body[data-ds-dark-theme]) .branchLocateBtn:hover {
+  background: var(--dsw-alias-interactive-bg-hover);
+  border-color: var(--dsw-alias-border-l3);
+}
+
+:global(body[data-ds-dark-theme]) .branchFollowOn,
+:global(body[data-ds-dark-theme]) .branchLevelActive,
+:global(body[data-ds-dark-theme]) .branchChip[data-located='true'] {
+  background: var(--dsw-alias-button-ghost-active-fill);
+  border-color: var(--dsw-alias-brand-primary);
+  color: var(--dsw-alias-brand-text);
+}
+
+:global(body[data-ds-dark-theme]) .branchLevelActive {
+  outline-color: var(--dsw-alias-brand-primary);
+}
+
+:global(body[data-ds-dark-theme]) .role {
+  background: var(--dsw-alias-bg-base);
+  color: var(--dsw-alias-label-secondary);
+}
+
+:global(body[data-ds-dark-theme]) .roleAi {
+  background: var(--dsw-alias-button-ghost-active-fill);
+  color: var(--dsw-alias-brand-text);
+}
+
+:global(body[data-ds-dark-theme]) .currentLocation:hover {
+  color: var(--dsw-alias-label-primary);
+}
+
+:global(body[data-ds-dark-theme]) .colorConflict {
+  background: rgba(255, 203, 89, 0.14);
+  color: #f3d27a;
+}
+
+:global(body[data-ds-dark-theme]) .dialogScrollThumb {
+  background: rgba(255, 255, 255, 0.28);
+}
+
+:global(body[data-ds-dark-theme]) .warnDot,
+:global(body[data-ds-dark-theme]) .lowWarn {
+  color: var(--dsw-alias-state-error-primary);
+}
+
+:global(body[data-ds-dark-theme]) .searchInput::placeholder,
+:global(body[data-ds-dark-theme]) .branchInput::placeholder,
+:global(body[data-ds-dark-theme]) .warnInput::placeholder {
+  color: var(--dsw-alias-label-tertiary);
 }

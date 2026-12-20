@@ -265,10 +265,12 @@ export const toSessionFile = (original: Session, exportImage: ExportImage): Sess
     }
     const name = label.name?.trim()
     const color = label.color?.trim()
-    if (name || color) {
+    if (name || color || label.followParent) {
       branchLabels[String(numericId)] = {
         ...(name ? { name } : {}),
         ...(color ? { color } : {}),
+        ...(label.colorSetAt !== undefined ? { colorSetAt: label.colorSetAt } : {}),
+        ...(label.followParent ? { followParent: true } : {}),
       }
     }
   }
@@ -278,12 +280,14 @@ export const toSessionFile = (original: Session, exportImage: ExportImage): Sess
       : {}),
     ...(session.mainColor ? { mainColor: session.mainColor } : {}),
     ...(session.sideColor ? { sideColor: session.sideColor } : {}),
+    ...(session.nameFollow ? { nameFollow: true } : {}),
     ...(Object.keys(branchLabels).length > 0 ? { branchLabels } : {}),
   }
   const hasExtras =
     extras.mainLeafId !== undefined ||
     extras.mainColor !== undefined ||
     extras.sideColor !== undefined ||
+    extras.nameFollow !== undefined ||
     extras.branchLabels !== undefined
   return {
     id: session.id,

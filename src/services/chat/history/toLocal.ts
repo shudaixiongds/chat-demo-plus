@@ -288,10 +288,12 @@ export const toLocalSession = (file: SessionFile): LocalSession => {
     }
     const name = label.name?.trim()
     const color = label.color?.trim()
-    if (name || color) {
+    if (name || color || label.followParent) {
       branchLabels[messageId] = {
         ...(name ? { name } : {}),
         ...(color ? { color } : {}),
+        ...(label.colorSetAt !== undefined ? { colorSetAt: label.colorSetAt } : {}),
+        ...(label.followParent ? { followParent: true } : {}),
       }
     }
   }
@@ -305,6 +307,7 @@ export const toLocalSession = (file: SessionFile): LocalSession => {
     ...(mainLeafId ? { mainLeafId } : {}),
     ...(extras?.mainColor ? { mainColor: extras.mainColor } : {}),
     ...(extras?.sideColor ? { sideColor: extras.sideColor } : {}),
+    ...(extras?.nameFollow ? { nameFollow: true } : {}),
     ...(Object.keys(branchLabels).length > 0 ? { branchLabels } : {}),
   }
   const images = new Map<string, string>()

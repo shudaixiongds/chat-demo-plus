@@ -131,17 +131,10 @@ export const MessageList = ({
   }, [isMobile, scrollToBottom])
 
   // 切换版本后将选择器留在原位置，避免回答长短变化导致操作区跳出视口。
+  // 注意：新分支如果在分叉点后挂了很长一段，分叉点可能不在“最近 40 条”窗口里；
+  // 此时要先把它所在的窗口扩到包含目标，再按锚点还原 scrollTop，否则会掉到新分支最底。
   useLayoutEffect(() => {
-    const anchor = restoreScrollRef.current
-    const scroll = scrollRef.current
-    if (anchor && scroll) {
-      const switcher = scroll.querySelector<HTMLElement>(
-        `[data-message-version="${CSS.escape(anchor.messageId)}"]`
-      )
-      if (switcher) {
-        scroll.scrollTop += switcher.getBoundingClientRect().top - anchor.top
-      }
-      restoreScrollRef.current = null
+    if (restoreScrollRef.current) {
       return
     }
     if (pendingFocusScroll.current) {
@@ -153,6 +146,45 @@ export const MessageList = ({
     stickyRef.current = true
     scrollToBottom()
   }, [session.id, lastMessageId, scrollToBottom, topMode])
+
+  useLayoutEffect(() => {
+    const anchor = restoreScrollRef.current
+    const scroll = scrollRef.current
+    if (!anchor || !scroll) {
+      return
+    }
+    const findSwitcher = () =>
+      scroll.querySelector<HTMLElement>(
+        `[data-message-version="${CSS.escape(anchor.messageId)}"]`
+      )
+    const switcher = findSwitcher()
+    if (switcher) {
+      scroll.scrollTop += switcher.getBoundingClientRect().top - anchor.top
+      restoreScrollRef.current = null
+      return
+    }
+    const index = messages.findIndex((message) => message.id === anchor.messageId)
+    if (index < 0) {
+      restoreScrollRef.current = null
+      return
+    }
+    if (topMode) {
+      if (index >= windowStart + windowSize) {
+        setTopMode(false)
+        setWindowSize(messages.length - index + RENDER_INITIAL_MESSAGES)
+      } else {
+        restoreScrollRef.current = null
+      }
+      return
+    }
+    if (index < windowStart) {
+      // 以目标为锚点往前留一屏上下文；目标之后的长对话一起进入窗口，
+      // 这样位置能停住，用户继续往下滚就能看到新分支的内容。
+      setWindowSize(messages.length - index + RENDER_INITIAL_MESSAGES)
+      return
+    }
+    restoreScrollRef.current = null
+  }, [session.id, lastMessageId, messages, topMode, windowStart, windowSize])
 
   // 有新消息（用户发送/回答落盘）时退出顶部只读窗口，回到正常最近消息窗口。
   useEffect(() => {

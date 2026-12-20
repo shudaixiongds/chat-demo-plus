@@ -30,8 +30,13 @@ export type PlusBranchExtras = {
   mainLeafId?: number
   mainColor?: string
   sideColor?: string
-  /** 支根消息 id（字符串）→ 该支自己的名字/颜色 */
-  branchLabels?: Record<string, { name?: string; color?: string }>
+  /** 支根消息 id（字符串）→ 该支自己的名字/颜色/设色时间/是否跟随父支 */
+  branchLabels?: Record<
+    string,
+    { name?: string; color?: string; colorSetAt?: number; followParent?: boolean }
+  >
+  /** 旧版跟随创建标记；新版本按会话级 nameFollow 开关计算，保留字段用于兼容导入导出 */
+  nameFollow?: boolean
 }
 
 /** chat_sessions/{session_id}.json */

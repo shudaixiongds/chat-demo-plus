@@ -267,6 +267,9 @@ const plusExtras = (value: unknown): PlusBranchExtras | undefined => {
     if (item.sideColor !== undefined) {
       extras.sideColor = string(item.sideColor)
     }
+    if (item.nameFollow !== undefined) {
+      extras.nameFollow = boolean(item.nameFollow)
+    }
     if (item.branchLabels !== undefined) {
       const labels: NonNullable<PlusBranchExtras['branchLabels']> = {}
       for (const [key, raw] of Object.entries(record(item.branchLabels))) {
@@ -274,14 +277,21 @@ const plusExtras = (value: unknown): PlusBranchExtras | undefined => {
           continue
         }
         const label = record(raw)
-        const entry: { name?: string; color?: string } = {}
+        const entry: { name?: string; color?: string; colorSetAt?: number; followParent?: boolean } =
+          {}
         if (label.name !== undefined) {
           entry.name = string(label.name)
         }
         if (label.color !== undefined) {
           entry.color = string(label.color)
         }
-        if (entry.name || entry.color) {
+        if (label.colorSetAt !== undefined) {
+          entry.colorSetAt = number(label.colorSetAt)
+        }
+        if (label.followParent !== undefined) {
+          entry.followParent = boolean(label.followParent)
+        }
+        if (entry.name || entry.color || entry.followParent) {
           labels[key] = entry
         }
       }

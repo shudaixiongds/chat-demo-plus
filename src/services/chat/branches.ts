@@ -154,7 +154,8 @@ export const appendBranch = (
     // 只有从主支叶子继续往下聊时才延伸主支；在旧节点上另开分支不抢主支。
     mainLeafId = getVisibleMessages(next).at(-1)?.id
   }
-  return mainLeafId ? { ...next, mainLeafId } : next
+  const result = mainLeafId ? { ...next, mainLeafId } : next
+  return result
 }
 
 export type BranchInfo = {
@@ -165,13 +166,23 @@ export type BranchInfo = {
   /** 主支为 0，每从岔口分出去一级 +1。 */
   depth: number
   isMain: boolean
-  /** 这一支自己设的名字/颜色（不含继承）。 */
+  /** 这一支自己设的名字/颜色（不含跟随父支的部分）。 */
   ownName?: string
   ownColor?: string
-  /** 实际显示的名字：自己没起名就沿用最近起了名的祖支。 */
+  /**
+   * 实际显示的名字路径：自己有名字 = 有自己名字的祖先依次 + 自己；
+   * 自己没名字但会话名字跟随打开 = 父支的显示名；否则为空。
+   */
   name?: string
-  /** 实际填底的颜色：主支用主支色；其他支只在自己或祖支（不含主支）设过色时才有。 */
+  /**
+   * 实际填底的颜色：主支用主支色；其他支优先自己的颜色，其次子树里最近的
+   * 自设色支（同距离先设色者优先），最后才是名字跟随打开时的父支自身颜色。
+   */
   color?: string
+  /** 当前显示名是不是从父支跟随来的。 */
+  followsName?: boolean
+  /** 当前显示颜色是不是从父支跟随来的（父支自己的颜色）。 */
+  followsColor?: boolean
   /** 这条支自己的线走到头的叶子（非主支沿着最老的儿子继续，不受当前选中影响）。 */
   leafId?: string
 }
@@ -267,28 +278,110 @@ export const getBranchStructure = (session: Session): BranchStructure => {
     }
   }
 
+  // 颜色沿共享河段往上：每一段先看自己的自设色；没有就看子树里距离最近的自设色支，
+  // 同距离按设色时间先者；最后才是名字跟随打开时的父支自身颜色。
+  const branchChildren = new Map<string, BranchInfo[]>()
   for (const branch of branches) {
-    let name = branch.ownName
-    let parent = branch.parentId ? branchById.get(branch.parentId) : undefined
-    while (!name && parent) {
-      if (parent.ownName) {
-        name = parent.ownName
-        break
-      }
-      parent = parent.parentId ? branchById.get(parent.parentId) : undefined
+    if (!branch.parentId) {
+      continue
     }
-    branch.name = name
+    const list = branchChildren.get(branch.parentId)
+    if (list) {
+      list.push(branch)
+    } else {
+      branchChildren.set(branch.parentId, [branch])
+    }
+  }
+  type ColorCandidate = {
+    branchId: string
+    color: string
+    setAt: number
+    order: number
+    distance: number
+  }
+  const branchOrder = new Map(branches.map((branch, index) => [branch.id, index]))
+  const nearestSelfColor = new Map<string, ColorCandidate | undefined>()
+  for (const branch of [...branches].sort((left, right) => right.depth - left.depth)) {
+    const label = session.branchLabels?.[branch.id]
+    let best: ColorCandidate | undefined
+    if (branch.ownColor) {
+      best = {
+        branchId: branch.id,
+        color: branch.ownColor,
+        setAt: label?.colorSetAt ?? byId.get(branch.id)?.createdAt ?? 0,
+        order: branchOrder.get(branch.id) ?? 0,
+        distance: 0,
+      }
+    } else {
+      for (const child of branchChildren.get(branch.id) ?? []) {
+        const candidate = nearestSelfColor.get(child.id)
+        if (!candidate) {
+          continue
+        }
+        const next = { ...candidate, distance: candidate.distance + 1 }
+        if (
+          !best ||
+          next.distance < best.distance ||
+          (next.distance === best.distance &&
+            (next.setAt < best.setAt ||
+              (next.setAt === best.setAt && next.order < best.order)))
+        ) {
+          best = next
+        }
+      }
+    }
+    nearestSelfColor.set(branch.id, best)
+  }
+
+  for (const branch of branches) {
     if (branch.isMain) {
       branch.color = branch.ownColor ?? session.mainColor ?? DEFAULT_MAIN_COLOR
       continue
     }
-    let color = branch.ownColor
-    let ancestor = branch.parentId ? branchById.get(branch.parentId) : undefined
-    while (!color && ancestor && !ancestor.isMain) {
-      color = ancestor.ownColor
-      ancestor = ancestor.parentId ? branchById.get(ancestor.parentId) : undefined
+    const parent = branch.parentId ? branchById.get(branch.parentId) : undefined
+    if (branch.ownColor) {
+      branch.color = branch.ownColor
+      continue
     }
-    branch.color = color
+    const nearest = nearestSelfColor.get(branch.id)
+    if (nearest) {
+      branch.color = nearest.color
+      continue
+    }
+    if (session.nameFollow && parent?.ownColor) {
+      branch.color = parent.ownColor
+      branch.followsColor = true
+    }
+  }
+
+  // 名字路径：自己有名字时 = 所有有自己名字的祖先（从根到父）+ 自己；
+  // 自己没名字但会话的名字跟随打开时 = 父支的显示名；否则空着。
+  const resolveName = (branch: BranchInfo): string | undefined => {
+    if (branch.ownName) {
+      const names: string[] = []
+      let current: BranchInfo | undefined = branch
+      while (current) {
+        if (current.ownName) {
+          names.unshift(current.ownName)
+        }
+        current = current.parentId ? branchById.get(current.parentId) : undefined
+      }
+      return names.join('-')
+    }
+    if (!session.nameFollow) {
+      return undefined
+    }
+    const parent = branch.parentId ? branchById.get(branch.parentId) : undefined
+    return parent ? resolveName(parent) : undefined
+  }
+  for (const branch of branches) {
+    const name = resolveName(branch)
+    if (name) {
+      branch.name = name
+    }
+    if (!branch.ownName && session.nameFollow && name) {
+      branch.followsName = true
+    }
   }
 
   const mainLeafId = resolveMainLeafId(session)

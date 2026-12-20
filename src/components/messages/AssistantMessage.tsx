@@ -9,7 +9,7 @@ import {
 import { describeReply } from '../../services/chat/describe.js'
 import { canContinueReply } from '../../services/chat/reply.js'
 import { continueReply, editAssistantContent, regenerateReply, useChatStore } from '../../services/chat/store.js'
-import { isFavorite, useFavorites } from '../../services/chat/extras.js'
+import { isFavorite, useExtras, useFavorites } from '../../services/chat/extras.js'
 import { stopReadAloud } from '../../services/speech/readAloud.js'
 import { useInlineEditMarker } from '../../services/chat/inlineEdit.js'
 import type { AssistantMessage as AssistantMessageType } from '../../services/chat/types.js'
@@ -273,6 +273,34 @@ export const AssistantMessage = memo(function AssistantMessage({
             )}
           </span>
         </div>
+      ) : null}
+      {!streaming && message.mcpInjection ? (
+        (() => {
+          const injection = message.mcpInjection
+          const injected = injection.status === 'injected'
+          const label = injected ? injection.shortName : `${injection.shortName} 未注入`
+          const title = injected
+            ? `本轮注入了 MCP 记忆（${injection.serverName ?? injection.shortName}${
+                injection.count !== undefined ? ` · 约 ${injection.count} 段` : ''
+              }）· 点击查看`
+            : injection.status === 'failed'
+              ? `MCP 已触发但注入失败：${injection.error ?? '未知原因'} · 点击查看`
+              : 'MCP 已触发，但这次没有检索到记忆 · 点击查看'
+          return (
+            <div className={styles.mcpRow}>
+              <button
+                type="button"
+                className={clsx(styles.mcpTag, injected ? styles.mcpTagOn : styles.mcpTagOff)}
+                title={title}
+                aria-label="查看这轮 MCP 注入"
+                onClick={() => useExtras.getState().openAnswerPreview(sessionId, message.id)}
+              >
+                <span className={styles.mcpTagDot} />
+                {label}
+              </button>
+            </div>
+          )
+        })()
       ) : null}
       {streaming ? null : (
         <div className={styles.bottom}>

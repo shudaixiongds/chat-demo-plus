@@ -1,8 +1,10 @@
 import {
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
+  type CSSProperties,
   type TouchEvent,
   type UIEvent,
   type WheelEvent,
@@ -13,8 +15,10 @@ import {
   getVisibleMessages,
   resolveMainLeafId,
   type BranchInfo,
+  type BranchStructure,
 } from '../../services/chat/branches.js'
 import * as db from '../../services/chat/db.js'
+import { foldBranchName, foldBranchNameToWidth } from '../../utils/branchName.js'
 import {
   MODEL,
   applyCompression,
@@ -22,6 +26,7 @@ import {
   restoreTrashEntry,
   selectSession,
   setBranchLabel,
+  setNameFollow,
   useChatStore,
 } from '../../services/chat/store.js'
 import {
@@ -32,7 +37,11 @@ import {
 } from '../../services/chat/compression.js'
 import { useDrafts } from '../../services/chat/drafts.js'
 import { useSettings } from '../../services/settings.js'
-import { retrieveMemories, useMcpSettings } from '../../services/chat/mcp.js'
+import {
+  retrieveMemories,
+  useMcpSettings,
+  type McpRetrieveResult,
+} from '../../services/chat/mcp.js'
 import { createLatestReminder } from '../../services/chat/latestReminder.js'
 import { toRequestMessages } from '../../services/chat/reply.js'
 import { OFFICIAL_SYSTEM_PROMPT, readSystemPrompt } from '../../services/chat/systemPrompt.js'
@@ -46,6 +55,13 @@ import {
 import type { Message, Session, UserMessage } from '../../services/chat/types.js'
 import { Modal } from '../base/Modal.js'
 import styles from './SessionExtras.module.css'
+
+/** 大对话分支树一次渲染多少个分支点；避免 2000+ 分支点一次性挂进 DOM。 */
+const TREE_BRANCH_WINDOW = 40
+
+/** 分支底色用 CSS 变量注入，让夜间主题能统一把浅色底压暗，文字保持可读。 */
+const branchTint = (color?: string): CSSProperties | undefined =>
+  color ? ({ '--branch-bg': color } as CSSProperties) : undefined
 
 const TREE_COLOR_PALETTE = [
   '#DDEFE3',
@@ -259,6 +275,10 @@ const SEARCH_RESULT_LIMIT = 5000
 const SEARCH_PAGE_SIZE = 40
 
 const collectHits = (session: Session, keyword: string, hits: SearchHit[]) => {
+  const terms = keyword.split(/\s+/).filter(Boolean)
+  if (terms.length === 0) {
+    return
+  }
   const structure = getBranchStructure(session)
   const currentPath = getVisibleMessages(session)
   const currentPathIds = new Set(currentPath.map((message) => message.id))
@@ -271,8 +291,22 @@ const collectHits = (session: Session, keyword: string, hits: SearchHit[]) => {
   for (const message of session.messages) {
     const isSummary = message.role === 'assistant' && !!message.summary
     const text = messageTextOf(message) + (isSummary ? '\n前情提要 压缩' : '')
-    const index = text.toLowerCase().indexOf(keyword)
-    if (index >= 0) {
+    const lower = text.toLowerCase()
+    let matchIndex = -1
+    let matchTerm = ''
+    let matched = true
+    for (const term of terms) {
+      const index = lower.indexOf(term)
+      if (index < 0) {
+        matched = false
+        break
+      }
+      if (matchIndex < 0 || index < matchIndex) {
+        matchIndex = index
+        matchTerm = term
+      }
+    }
+    if (matched) {
       const branchId = structure.nodeBranch.get(message.id)
       const baseColor = branchId ? structure.byId.get(branchId)?.color : undefined
       const isCurrent = currentPathIds.has(message.id)
@@ -282,7 +316,7 @@ const collectHits = (session: Session, keyword: string, hits: SearchHit[]) => {
         messageId: message.id,
         role: message.role,
         summary: isSummary,
-        snippet: excerpt(text, index, keyword.length),
+        snippet: excerpt(text, matchIndex, matchTerm.length),
         at: message.createdAt,
         branchColor: baseColor ?? (isCurrent ? currentColor : undefined),
         current: isCurrent,
@@ -440,7 +474,7 @@ const SearchOverlay = ({ scope }: { scope: 'session' | 'global' }) => {
               className={styles.searchInput}
               autoFocus
               value={query}
-              placeholder="输入关键词，回车搜索"
+              placeholder="输入关键词；空格分隔多个词会一起匹配"
               onChange={(event) => setQuery(event.target.value)}
               onKeyDown={(event) => {
                 if (event.key === 'Enter') {
@@ -475,11 +509,11 @@ const SearchOverlay = ({ scope }: { scope: 'session' | 'global' }) => {
             <button
               key={hit.sessionId + ':' + hit.messageId}
               type="button"
-              className={styles.result}
+              className={clsx(styles.result, hit.branchColor && styles.branchColored)}
               style={
                 hit.branchColor || hit.current
                   ? {
-                      ...(hit.branchColor ? { background: hit.branchColor } : {}),
+                      ...(branchTint(hit.branchColor) ?? {}),
                       ...(hit.current ? { outline: '2px solid #4d6bfe', outlineOffset: '-1px' } : {}),
                     }
                   : undefined
@@ -501,6 +535,35 @@ const SearchOverlay = ({ scope }: { scope: 'session' | 'global' }) => {
   )
 }
 
+const BranchChip = ({
+  branch,
+  onName,
+}: {
+  branch: BranchInfo
+  onName: (branch: BranchInfo) => void
+}) => {
+  const following = branch.followsName || branch.followsColor
+  return (
+    <button
+      type="button"
+      className={clsx(styles.branchChip, !branch.name && styles.branchChipEmpty)}
+      title={
+        branch.name
+          ? `完整路径：${branch.name}${following ? '（跟随父支）' : ''}；点击修改`
+          : '命名这条支'
+      }
+      aria-label="命名这条支"
+      data-branch-chip-id={branch.id}
+      onClick={() => onName(branch)}
+    >
+      <span className={styles.branchChipName}>
+        {branch.name ? foldBranchName(branch.name, 14) : '✎'}
+      </span>
+      {following ? <span className={styles.branchFollowTag}>跟随</span> : null}
+    </button>
+  )
+}
+
 const TreeOverlay = () => {
   const activeSession = useActiveSession()
   const dialogBodyRef = useRef<HTMLDivElement>(null)
@@ -511,12 +574,29 @@ const TreeOverlay = () => {
   const [draftBranchColor, setDraftBranchColor] = useState('')
   const [usageOpen, setUsageOpen] = useState(false)
   const [branchMenuOpen, setBranchMenuOpen] = useState(false)
+  const [branchWindow, setBranchWindow] = useState<{ start: number; end: number } | null>(null)
+  const [locateRequest, setLocateRequest] = useState<{ id: string; nonce: number } | null>(null)
+  const [locateOpenIds, setLocateOpenIds] = useState<Set<string> | null>(null)
+  const [locateKey, setLocateKey] = useState(0)
+  const locateHighlightTimer = useRef<number | undefined>(undefined)
   useEffect(() => {
     setCurrentOnly(false)
     setBranchOpen(false)
     setUsageOpen(false)
     setBranchMenuOpen(false)
+    setBranchWindow(null)
+    setLocateRequest(null)
+    setLocateOpenIds(null)
+    setLocateKey(0)
   }, [activeSession?.id])
+  useEffect(
+    () => () => {
+      if (locateHighlightTimer.current !== undefined) {
+        window.clearTimeout(locateHighlightTimer.current)
+      }
+    },
+    []
+  )
   const path = useMemo(
     () => (activeSession ? getVisibleMessages(activeSession) : []),
     [activeSession]
@@ -536,6 +616,10 @@ const TreeOverlay = () => {
     return map
   }, [activeSession])
   const roots = childrenMap.get(null) ?? []
+  const messagesById = useMemo(
+    () => new Map((activeSession?.messages ?? []).map((message) => [message.id, message])),
+    [activeSession]
+  )
   const currentMessage = path.at(-1)
   const currentLeafId = currentMessage?.id
   const branchStructure = useMemo(
@@ -547,9 +631,51 @@ const TreeOverlay = () => {
     : undefined
   const currentBranch = currentBranchId ? branchStructure?.byId.get(currentBranchId) : undefined
   const currentBranchLabel = currentBranch
-    ? currentBranch.name ?? (currentBranch.isMain ? '主支' : '未命名')
+    ? currentBranch.name ?? (currentBranch.isMain ? '主支' : undefined)
     : undefined
-  const namedBranches = useMemo(
+  const currentNameRef = useRef<HTMLSpanElement>(null)
+  const [currentNameFolded, setCurrentNameFolded] = useState<{
+    name: string
+    text: string
+  } | null>(null)
+  const shownCurrentName =
+    currentNameFolded && currentNameFolded.name === currentBranchLabel
+      ? currentNameFolded.text
+      : currentBranchLabel
+  useLayoutEffect(() => {
+    const element = currentNameRef.current
+    if (!currentBranchLabel || !element) {
+      setCurrentNameFolded(null)
+      return
+    }
+    const fit = () => {
+      const width = element.clientWidth
+      if (!width) {
+        return
+      }
+      const style = getComputedStyle(element)
+      const canvas = document.createElement('canvas')
+      const context = canvas.getContext('2d')
+      if (context) {
+        context.font = style.font || `${style.fontSize} ${style.fontFamily}`
+        const measure = (text: string) => context.measureText(text).width
+        setCurrentNameFolded({
+          name: currentBranchLabel,
+          text: foldBranchNameToWidth(currentBranchLabel, width, measure),
+        })
+      } else {
+        setCurrentNameFolded({
+          name: currentBranchLabel,
+          text: foldBranchName(currentBranchLabel, 18),
+        })
+      }
+    }
+    fit()
+    const observer = new ResizeObserver(fit)
+    observer.observe(element)
+    return () => observer.disconnect()
+  }, [currentBranchLabel, activeSession?.id])
+  const ownNamedBranches = useMemo(
     () => (branchStructure?.branches ?? []).filter((branch) => branch.ownName),
     [branchStructure]
   )
@@ -565,25 +691,8 @@ const TreeOverlay = () => {
         colors.set(message.id, color)
       }
     }
-    // 小溪汇大河：当前这条支的颜色沿着当前路径往上，遇到还没上色的父支那段就接着铺；
-    // 碰到已经设过色的父支（或主支绿）就停下，让那个更大的颜色盖住。
-    const currentColor =
-      currentBranch && !currentBranch.isMain ? currentBranch.color : undefined
-    if (currentColor) {
-      for (const message of path) {
-        if (colors.has(message.id)) {
-          continue
-        }
-        const branchId = branchStructure.nodeBranch.get(message.id)
-        const branch = branchId ? branchStructure.byId.get(branchId) : undefined
-        if (!branch || branch.isMain) {
-          continue
-        }
-        colors.set(message.id, currentColor)
-      }
-    }
     return colors
-  }, [activeSession, branchStructure, currentBranch, path])
+  }, [activeSession, branchStructure])
   const usageStats = useMemo(() => {
     let count = 0
     let input = 0
@@ -628,21 +737,90 @@ const TreeOverlay = () => {
     return ids
   }, [branchGroups, roots])
   const standaloneCurrent = bigSession && !!currentLeafId && !displayedIds.has(currentLeafId)
+  const branchGroupIndexByParent = useMemo(
+    () => new Map(branchGroups.map((group, index) => [group.parent.id, index] as const)),
+    [branchGroups]
+  )
   const currentGroupIndex = useMemo(() => {
-    if (!standaloneCurrent || !activeSession || !currentLeafId) {
+    if (!currentLeafId) {
       return -1
     }
-    const byId = new Map(activeSession.messages.map((message) => [message.id, message]))
-    let cursor = byId.get(currentLeafId)
+    let cursor = messagesById.get(currentLeafId)
     while (cursor) {
-      const index = branchGroups.findIndex((group) => group.parent.id === cursor?.id)
-      if (index >= 0) {
+      const index = branchGroupIndexByParent.get(cursor.id)
+      if (index !== undefined) {
         return index
       }
-      cursor = cursor.parentId ? byId.get(cursor.parentId) : undefined
+      cursor = cursor.parentId ? messagesById.get(cursor.parentId) : undefined
     }
     return -1
-  }, [activeSession, branchGroups, currentLeafId, standaloneCurrent])
+  }, [branchGroupIndexByParent, currentLeafId, messagesById])
+  const branchChipGroupIndex = useMemo(() => {
+    const map = new Map<string, number>()
+    if (!branchStructure) {
+      return map
+    }
+    branchGroups.forEach((group, index) => {
+      // 非主支的支根一定是某个分支点的子节点；它的命名 chip 就渲染在那组里。
+      // 主支/根分支的 chip 在“会话开头”那一行，不放进这里的映射。
+      for (const child of group.children) {
+        if (branchStructure.byId.has(child.id)) {
+          map.set(child.id, index)
+        }
+      }
+    })
+    return map
+  }, [branchGroups, branchStructure])
+  const defaultBranchWindowStart = (() => {
+    if (branchGroups.length === 0) {
+      return 0
+    }
+    const maxStart = Math.max(0, branchGroups.length - TREE_BRANCH_WINDOW)
+    const aroundCurrent = currentGroupIndex >= 0 ? Math.max(0, currentGroupIndex - 2) : 0
+    return Math.min(aroundCurrent, maxStart)
+  })()
+  const branchWindowStart = branchWindow?.start ?? defaultBranchWindowStart
+  const branchWindowEnd = Math.min(
+    branchGroups.length,
+    branchWindow?.end ?? branchWindowStart + TREE_BRANCH_WINDOW
+  )
+  const visibleBranchGroups = branchGroups.slice(branchWindowStart, branchWindowEnd)
+  const loadMoreBranchGroups = () => {
+    if (branchWindowEnd >= branchGroups.length) {
+      return
+    }
+    setBranchWindow({
+      start: branchWindowStart,
+      end: Math.min(branchGroups.length, branchWindowEnd + TREE_BRANCH_WINDOW),
+    })
+  }
+  const loadEarlierBranchGroups = () => {
+    if (branchWindowStart <= 0) {
+      return
+    }
+    setBranchWindow({
+      start: Math.max(0, branchWindowStart - TREE_BRANCH_WINDOW),
+      end: branchWindowEnd,
+    })
+  }
+  const handleDialogBodyScroll = (event: UIEvent<HTMLDivElement>) => {
+    if (!activeSession || currentOnly || !bigSession) {
+      return
+    }
+    const element = event.currentTarget
+    if (
+      branchWindowEnd < branchGroups.length &&
+      element.scrollTop + element.clientHeight >= element.scrollHeight - 160
+    ) {
+      loadMoreBranchGroups()
+    }
+  }
+  const treeOpenIds = useMemo(() => {
+    if (!locateOpenIds) {
+      return pathSet
+    }
+    return new Set([...pathSet, ...locateOpenIds])
+  }, [locateOpenIds, pathSet])
   const treeText = (message: Message) => {
     const text = messageTextOf(message).replace(/\s+/g, ' ').trim()
     return text.slice(0, bigSession ? 24 : 30) || '（图片/空）'
@@ -654,14 +832,14 @@ const TreeOverlay = () => {
     standaloneCurrent && currentMessage ? (
       <button
         type="button"
-        className={styles.tool}
+        className={clsx(styles.tool, nodeColors.get(currentMessage.id) && styles.branchColored)}
         data-tree-message-id={currentMessage.id}
         style={{
           display: 'block',
           width: '100%',
           marginTop: 6,
           textAlign: 'left',
-          background: nodeColors.get(currentMessage.id),
+          ...(branchTint(nodeColors.get(currentMessage.id)) ?? {}),
           outline: '2px solid #4d6bfe',
           outlineOffset: '-1px',
         }}
@@ -675,14 +853,37 @@ const TreeOverlay = () => {
       </button>
     ) : null
   const scrollToCurrent = () => {
-    const body = dialogBodyRef.current
-    if (!body || !currentLeafId) {
+    if (!currentLeafId) {
       return
     }
-    const target = body.querySelector<HTMLElement>(
-      `[data-tree-message-id="${CSS.escape(currentLeafId)}"]`
-    )
-    target?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+    if (
+      bigSession &&
+      currentGroupIndex >= 0 &&
+      (currentGroupIndex < branchWindowStart || currentGroupIndex >= branchWindowEnd)
+    ) {
+      const maxStart = Math.max(0, branchGroups.length - TREE_BRANCH_WINDOW)
+      const start = Math.min(Math.max(0, currentGroupIndex - 2), maxStart)
+      setBranchWindow({
+        start,
+        end: Math.min(branchGroups.length, start + TREE_BRANCH_WINDOW),
+      })
+    }
+    let attempts = 12
+    const scroll = () => {
+      const body = dialogBodyRef.current
+      const target = body?.querySelector<HTMLElement>(
+        `[data-tree-message-id="${CSS.escape(currentLeafId)}"]`
+      )
+      if (target) {
+        target.scrollIntoView({ block: 'center', behavior: 'smooth' })
+        return
+      }
+      if (attempts > 0) {
+        attempts -= 1
+        window.setTimeout(scroll, 80)
+      }
+    }
+    scroll()
   }
   const compressedFromIds = useMemo(() => {
     const ids = new Set<string>()
@@ -736,6 +937,81 @@ const TreeOverlay = () => {
       useExtras.getState().requestFocus(activeSession.id, target)
     }
   }
+  const locateBranchChip = (branch: BranchInfo) => {
+    if (!activeSession) {
+      return
+    }
+    setBranchMenuOpen(false)
+    setCurrentOnly(false)
+    setLocateRequest({ id: branch.id, nonce: Date.now() })
+    if (bigSession) {
+      const groupIndex = branchChipGroupIndex.get(branch.id)
+      if (groupIndex !== undefined) {
+        const maxStart = Math.max(0, branchGroups.length - TREE_BRANCH_WINDOW)
+        const start = Math.min(Math.max(0, groupIndex - 2), maxStart)
+        setBranchWindow({
+          start,
+          end: Math.min(branchGroups.length, start + TREE_BRANCH_WINDOW),
+        })
+      }
+      setLocateOpenIds(null)
+    } else {
+      // 小对话：把目标支的祖先打开后重挂整棵树，目标支的命名 chip 就会出现。
+      const ancestors = new Set<string>()
+      const target = messagesById.get(branch.id)
+      let cursor = target?.parentId ? messagesById.get(target.parentId) : undefined
+      while (cursor) {
+        ancestors.add(cursor.id)
+        cursor = cursor.parentId ? messagesById.get(cursor.parentId) : undefined
+      }
+      setLocateOpenIds(ancestors)
+      setLocateKey((value) => value + 1)
+    }
+  }
+  useEffect(() => {
+    if (!locateRequest) {
+      return
+    }
+    const targetId = locateRequest.id
+    let cancelled = false
+    let timer: number | undefined
+    let attempts = 18
+    const scrollToChip = () => {
+      if (cancelled) {
+        return
+      }
+      const body = dialogBodyRef.current
+      body?.querySelectorAll<HTMLElement>('[data-located="true"]').forEach((element) => {
+        delete element.dataset.located
+      })
+      const chip = body?.querySelector<HTMLElement>(
+        `[data-branch-chip-id="${CSS.escape(targetId)}"]`
+      )
+      if (chip) {
+        chip.scrollIntoView({ block: 'center', behavior: 'smooth' })
+        chip.dataset.located = 'true'
+        if (locateHighlightTimer.current !== undefined) {
+          window.clearTimeout(locateHighlightTimer.current)
+        }
+        locateHighlightTimer.current = window.setTimeout(() => {
+          delete chip.dataset.located
+        }, 10000)
+        return
+      }
+      if (attempts > 0) {
+        attempts -= 1
+        timer = window.setTimeout(scrollToChip, 80)
+      }
+    }
+    // 等目标窗口/展开祖先的那次渲染先落地。
+    timer = window.setTimeout(scrollToChip, 80)
+    return () => {
+      cancelled = true
+      if (timer !== undefined) {
+        window.clearTimeout(timer)
+      }
+    }
+  }, [locateRequest])
   const branchTarget = branchTargetId ? branchStructure?.byId.get(branchTargetId) : undefined
   return (
     <>
@@ -747,27 +1023,40 @@ const TreeOverlay = () => {
               ? `分支树（${branchGroups.length} 个分支点 / ${activeSession?.messages.length ?? 0} 条）`
               : `分支树（${activeSession ? activeSession.messages.length : 0} 条消息）`}
           </div>
-          <button
-            type="button"
-            className={styles.tool}
-            onClick={() => setCurrentOnly((value) => !value)}
-          >
-            {currentOnly ? '显示全部分支' : '仅看当前分支'}
-          </button>
-          {activeSession && currentBranch ? (
-            <button
-              type="button"
-              className={styles.tool}
-              onClick={() => openBranchDialog(currentBranch)}
-            >
-              命名当前支
-            </button>
-          ) : null}
           <button type="button" className={styles.close} onClick={closePanel}>
             ✕
           </button>
+          <div className={styles.branchTreeActions}>
+            <button
+              type="button"
+              className={styles.tool}
+              onClick={() => setCurrentOnly((value) => !value)}
+            >
+              {currentOnly ? '显示全部分支' : '仅看当前分支'}
+            </button>
+            {activeSession && currentBranch ? (
+              <button
+                type="button"
+                className={styles.tool}
+                onClick={() => openBranchDialog(currentBranch)}
+              >
+                命名当前支
+              </button>
+            ) : null}
+            {activeSession ? (
+              <button
+                type="button"
+                className={clsx(styles.tool, activeSession.nameFollow && styles.branchFollowOn)}
+                aria-pressed={!!activeSession.nameFollow}
+                title="打开后，所有没有自己名字/颜色的子支（已有的和以后新建的）都会跟随父支显示名和父支自己的颜色；关闭后都不跟；子支自己的名字/颜色优先"
+                onClick={() => setNameFollow(activeSession.id, !activeSession.nameFollow)}
+              >
+                名字跟随：{activeSession.nameFollow ? '开' : '关'}
+              </button>
+            ) : null}
+          </div>
         </div>
-        <div className={styles.dialogBody} ref={dialogBodyRef}>
+        <div className={styles.dialogBody} ref={dialogBodyRef} onScroll={handleDialogBodyScroll}>
           {activeSession && usageOpen && usageStats.count > 0 ? (
             <div className={styles.muted} style={{ marginBottom: 8 }}>
               本会话合计（含所有分支）：{usageStats.count} 条回答 · 输入{' '}
@@ -780,13 +1069,23 @@ const TreeOverlay = () => {
               <button
                 type="button"
                 className={styles.branchCurrentBtn}
+                title={currentBranchLabel ? `当前支：${currentBranchLabel}` : '当前支'}
                 onClick={() => setBranchMenuOpen((value) => !value)}
               >
                 <span
                   className={clsx(styles.branchDot, !currentBranch.color && styles.branchDotEmpty)}
                   style={currentBranch.color ? { background: currentBranch.color } : undefined}
                 />
-                当前支：{currentBranchLabel}
+                <span className={styles.branchCurrentText}>
+                  <span className={styles.branchCurrentPrefix}>
+                    当前支{currentBranchLabel ? '：' : ''}
+                  </span>
+                  {currentBranchLabel ? (
+                    <span ref={currentNameRef} className={styles.branchCurrentName}>
+                      {shownCurrentName}
+                    </span>
+                  ) : null}
+                </span>
                 <span className={styles.branchCaret}>▼</span>
               </button>
               {activeSession && usageStats.count > 0 ? (
@@ -807,31 +1106,46 @@ const TreeOverlay = () => {
                     onClick={() => setBranchMenuOpen(false)}
                   />
                   <div className={styles.branchMenu}>
-                    {namedBranches.length === 0 ? (
+                    {ownNamedBranches.length === 0 ? (
                       <div className={styles.branchMenuEmpty}>还没有命名的支</div>
                     ) : (
-                      namedBranches.map((branch) => (
-                        <button
-                          key={branch.id}
-                          type="button"
-                          className={styles.branchMenuItem}
-                          onClick={() => {
-                            setBranchMenuOpen(false)
-                            jumpToBranch(branch)
-                          }}
-                        >
-                          <span
-                            className={clsx(
-                              styles.branchDot,
-                              !branch.color && styles.branchDotEmpty
-                            )}
-                            style={branch.color ? { background: branch.color } : undefined}
-                          />
-                          {branch.ownName}
-                          {branch.isMain ? (
-                            <span className={styles.branchMenuTag}>主支</span>
-                          ) : null}
-                        </button>
+                      ownNamedBranches.map((branch) => (
+                        <div key={branch.id} className={styles.branchMenuRow}>
+                          <button
+                            type="button"
+                            className={styles.branchMenuItem}
+                            onClick={() => {
+                              setBranchMenuOpen(false)
+                              jumpToBranch(branch)
+                            }}
+                          >
+                            <span
+                              className={clsx(
+                                styles.branchDot,
+                                !branch.color && styles.branchDotEmpty
+                              )}
+                              style={branch.color ? { background: branch.color } : undefined}
+                            />
+                            <span className={styles.branchMenuName} title={branch.name}>
+                              {foldBranchName(branch.name ?? '')}
+                            </span>
+                            {branch.followsName || branch.followsColor ? (
+                              <span className={styles.branchFollowTag}>跟随</span>
+                            ) : null}
+                            {branch.isMain ? (
+                              <span className={styles.branchMenuTag}>主支</span>
+                            ) : null}
+                          </button>
+                          <button
+                            type="button"
+                            className={styles.branchLocateBtn}
+                            title="定位到这条支的命名点"
+                            aria-label={`定位到《${branch.ownName ?? branch.name ?? ''}》的命名点`}
+                            onClick={() => locateBranchChip(branch)}
+                          >
+                            定位
+                          </button>
+                        </div>
                       ))
                     )}
                   </div>
@@ -863,12 +1177,12 @@ const TreeOverlay = () => {
                     <button
                       key={message.id}
                       type="button"
-                      className={styles.tool}
+                      className={clsx(styles.tool, nodeColors.get(message.id) && styles.branchColored)}
                       data-tree-message-id={message.id}
                       style={{
                         width: '100%',
                         textAlign: 'left',
-                        background: nodeColors.get(message.id),
+                        ...(branchTint(nodeColors.get(message.id)) ?? {}),
                         ...(message.id === currentLeafId
                           ? { outline: '2px solid #4d6bfe', outlineOffset: '-1px' }
                           : {}),
@@ -891,41 +1205,69 @@ const TreeOverlay = () => {
           ) : bigSession ? (
             <>
               <div className={styles.muted} style={{ marginBottom: 8 }}>
-                对话较大，只列出有多个版本的分支点（完整消息请用搜索/收藏定位）。点父节点或下面任一版本可切过去。
+                对话较大，只列出有多个版本的分支点（完整消息请用搜索/收藏定位）。点父节点或下面任一版本可切过去；分支点多时按段渲染，滚到底会自动加载下一段。
               </div>
-              {roots.length > 1 ? (
-                <div style={{ borderTop: '1px solid #eee', padding: '6px 0' }}>
+              {branchGroups.length > TREE_BRANCH_WINDOW ? (
+                <div className={styles.branchWindowBar}>
+                  <span>
+                    现在显示第 {branchWindowStart + 1}–{branchWindowEnd} 个分支点 / 共{' '}
+                    {branchGroups.length} 个
+                  </span>
+                  {branchWindowStart > 0 ? (
+                    <button type="button" className={styles.tool} onClick={loadEarlierBranchGroups}>
+                      加载更早
+                    </button>
+                  ) : null}
+                  {branchWindowEnd < branchGroups.length ? (
+                    <button type="button" className={styles.tool} onClick={loadMoreBranchGroups}>
+                      加载下一段
+                    </button>
+                  ) : null}
+                </div>
+              ) : null}
+              {roots.length > 0 ? (
+                <div style={{ borderTop: '1px solid var(--dsw-alias-border-l2)', padding: '6px 0' }}>
                   <div className={styles.muted} style={{ marginBottom: 4 }}>
-                    会话开头（根分支）：压缩前 / 前情提要（当前）
+                    {roots.length > 1
+                      ? '会话开头（根分支）：压缩前 / 前情提要（当前）'
+                      : '会话开头'}
                   </div>
                   <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
-                    {roots.map((root) => (
-                      <button
-                        key={root.id}
-                        type="button"
-                        className={styles.tool}
-                        data-tree-message-id={root.id}
-                        style={{
-                          ...(nodeColors.get(root.id)
-                            ? { background: nodeColors.get(root.id) }
-                            : {}),
-                          ...(pathSet.has(root.id)
-                            ? { outline: '2px solid #4d6bfe', outlineOffset: '-1px' }
-                            : {}),
-                        }}
-                        onClick={() =>
-                          useExtras.getState().requestFocus(activeSession.id, root.id)
-                        }
-                      >
-                        {pin(root.id)}
-                        {root.role === 'assistant' && root.summary
-                          ? '前情提要'
-                          : compressedFromIds.has(root.id) || hasSummaryRoot
-                            ? '压缩前'
-                            : roleLabel(root)}{' '}
-                        · {treeText(root)}
-                      </button>
-                    ))}
+                    {roots.map((root) => {
+                      const branch = branchStructure?.byId.get(root.id)
+                      return (
+                        <span
+                          key={root.id}
+                          style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}
+                        >
+                          <button
+                            type="button"
+                            className={clsx(styles.tool, nodeColors.get(root.id) && styles.branchColored)}
+                            data-tree-message-id={root.id}
+                            style={{
+                              ...(branchTint(nodeColors.get(root.id)) ?? {}),
+                              ...(pathSet.has(root.id)
+                                ? { outline: '2px solid #4d6bfe', outlineOffset: '-1px' }
+                                : {}),
+                            }}
+                            onClick={() =>
+                              useExtras.getState().requestFocus(activeSession.id, root.id)
+                            }
+                          >
+                            {pin(root.id)}
+                            {root.role === 'assistant' && root.summary
+                              ? '前情提要'
+                              : compressedFromIds.has(root.id) || hasSummaryRoot
+                                ? '压缩前'
+                                : roleLabel(root)}{' '}
+                            · {treeText(root)}
+                          </button>
+                          {branch ? (
+                            <BranchChip branch={branch} onName={openBranchDialog} />
+                          ) : null}
+                        </span>
+                      )
+                    })}
                   </div>
                 </div>
               ) : null}
@@ -933,19 +1275,23 @@ const TreeOverlay = () => {
               {branchGroups.length === 0 ? (
                 <div className={styles.muted}>这条对话只有一条线，没有分支点。</div>
               ) : (
-                branchGroups.map((group, index) => (
+                visibleBranchGroups.map((group, visibleIndex) => {
+                  const index = branchWindowStart + visibleIndex
+                  return (
                   <div
                     key={group.parent.id}
-                    style={{ borderTop: '1px solid #eee', padding: '6px 0' }}
+                    data-branch-group={group.parent.id}
+                    style={{ borderTop: '1px solid var(--dsw-alias-border-l2)', padding: '6px 0' }}
                   >
                     <button
                       type="button"
-                      className={styles.tool}
+                      className={clsx(
+                        styles.tool,
+                        nodeColors.get(group.parent.id) && styles.branchColored
+                      )}
                       data-tree-message-id={group.parent.id}
                       style={{
-                        ...(nodeColors.get(group.parent.id)
-                          ? { background: nodeColors.get(group.parent.id) }
-                          : {}),
+                        ...(branchTint(nodeColors.get(group.parent.id)) ?? {}),
                         ...(pathSet.has(group.parent.id)
                           ? { outline: '2px solid #4d6bfe', outlineOffset: '-1px' }
                           : {}),
@@ -958,45 +1304,65 @@ const TreeOverlay = () => {
                       分支点：{roleLabel(group.parent)} · {treeText(group.parent)}
                     </button>
                     <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginTop: 4 }}>
-                      {group.children.map((child) => (
-                        <button
-                          key={child.id}
-                          type="button"
-                          className={styles.tool}
-                          data-tree-message-id={child.id}
-                          style={{
-                            ...(nodeColors.get(child.id)
-                              ? { background: nodeColors.get(child.id) }
-                              : {}),
-                            ...(pathSet.has(child.id)
-                              ? { outline: '2px solid #4d6bfe', outlineOffset: '-1px' }
-                              : {}),
-                          }}
-                          onClick={() =>
-                            useExtras.getState().requestFocus(activeSession.id, child.id)
-                          }
-                        >
-                          {pin(child.id)}
-                          {roleLabel(child)} · {treeText(child)}
-                        </button>
-                      ))}
+                      {group.children.map((child) => {
+                        const branch = branchStructure?.byId.get(child.id)
+                        return (
+                          <span
+                            key={child.id}
+                            style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}
+                          >
+                            <button
+                              type="button"
+                              className={clsx(
+                                styles.tool,
+                                nodeColors.get(child.id) && styles.branchColored
+                              )}
+                              data-tree-message-id={child.id}
+                              style={{
+                                ...(branchTint(nodeColors.get(child.id)) ?? {}),
+                                ...(pathSet.has(child.id)
+                                  ? { outline: '2px solid #4d6bfe', outlineOffset: '-1px' }
+                                  : {}),
+                              }}
+                              onClick={() =>
+                                useExtras.getState().requestFocus(activeSession.id, child.id)
+                              }
+                            >
+                              {pin(child.id)}
+                              {roleLabel(child)} · {treeText(child)}
+                            </button>
+                            {branch ? (
+                              <BranchChip branch={branch} onName={openBranchDialog} />
+                            ) : null}
+                          </span>
+                        )
+                      })}
                     </div>
                     {currentRow && currentGroupIndex === index ? currentRow : null}
                   </div>
-                ))
+                  )
+                })
               )}
+              {branchWindowEnd < branchGroups.length ? (
+                <div className={styles.muted} style={{ marginTop: 8 }}>
+                  还有 {branchGroups.length - branchWindowEnd} 个分支点，继续向下滚动会自动加载。
+                </div>
+              ) : null}
             </>
           ) : (
             roots.map((root) => (
               <TreeNode
-                key={root.id}
+                key={`${root.id}:${locateKey}`}
                 sessionId={activeSession.id}
                 message={root}
                 depth={0}
                 childrenMap={childrenMap}
                 pathSet={pathSet}
+                openIds={treeOpenIds}
                 nodeColors={nodeColors}
                 pinnedId={currentLeafId}
+                branchStructure={branchStructure ?? undefined}
+                onNameBranch={openBranchDialog}
               />
             ))
           )}
@@ -1008,7 +1374,7 @@ const TreeOverlay = () => {
             flexWrap: 'wrap',
             gap: 8,
             padding: '8px 14px',
-            borderTop: '1px solid #eee',
+            borderTop: '1px solid var(--dsw-alias-border-l2)',
           }}
         >
           <button
@@ -1058,7 +1424,12 @@ const TreeOverlay = () => {
         }
       >
         <div className={styles.colorDialog}>
-          <div className={styles.colorLabel}>分支名字</div>
+          {branchTarget?.name ? (
+            <div className={styles.muted} style={{ marginBottom: 8, lineHeight: 1.6 }}>
+              完整名字路径：{branchTarget.name}
+            </div>
+          ) : null}
+          <div className={styles.colorLabel}>分支名字（自己的）</div>
           <input
             className={styles.branchInput}
             value={draftBranchName}
@@ -1067,7 +1438,7 @@ const TreeOverlay = () => {
             onChange={(event) => setDraftBranchName(event.target.value)}
           />
           <div className={styles.muted} style={{ marginTop: 6, lineHeight: 1.6 }}>
-            名字留空 = 沿用父支名字（没有就显示“未命名”）。
+            自己起名后显示完整路径（祖先名-本名）。留空时，名字跟随打开则显示父支路径；关闭则空白。
           </div>
           <div className={styles.colorLabel} style={{ marginTop: 14 }}>
             这条支的颜色
@@ -1077,7 +1448,7 @@ const TreeOverlay = () => {
             className={clsx(styles.tool, !draftBranchColor && styles.branchDefaultActive)}
             onClick={() => setDraftBranchColor('')}
           >
-            {branchTarget?.isMain ? '默认（浅绿）' : '不设色（沿用父支）'}
+            {branchTarget?.isMain ? '默认（浅绿）' : '不自己设色（由下面的支往上流）'}
           </button>
           <div className={styles.colorRow} style={{ marginTop: 8 }}>
             {TREE_COLOR_PALETTE.map((color) => (
@@ -1095,7 +1466,8 @@ const TreeOverlay = () => {
             ))}
           </div>
           <div className={styles.muted} style={{ marginTop: 10, lineHeight: 1.6 }}>
-            颜色从这条支的岔口往下传；细支还可以再另设颜色。主支的颜色不传给旁支。
+            颜色不往下传：本支的显示色来自下方离它最近的自设色支（同一距离先设色者优先）；主支固定浅绿。
+            名字跟随打开时，没有自己颜色的子支（已有和以后新建）会跟父支自己的颜色。
           </div>
         </div>
       </Modal>
@@ -1110,28 +1482,39 @@ const TreeNode = ({
   depth,
   childrenMap,
   pathSet,
+  openIds,
   nodeColors,
   pinnedId,
+  branchStructure,
+  onNameBranch,
 }: {
   sessionId: string
   message: Message
   depth: number
   childrenMap: Map<string | null, Message[]>
   pathSet: Set<string>
+  openIds?: Set<string>
   nodeColors: Map<string, string>
   pinnedId?: string
+  branchStructure?: BranchStructure
+  onNameBranch: (branch: BranchInfo) => void
 }) => {
   const children = childrenMap.get(message.id) ?? []
-  const [open, setOpen] = useState(() => pathSet.has(message.id))
+  const [open, setOpen] = useState(() => (openIds ?? pathSet).has(message.id))
   const isPath = pathSet.has(message.id)
+  const orphanBranch = branchStructure?.byId.get(message.id)
   const text = messageTextOf(message).replace(/\s+/g, ' ').trim().slice(0, 30)
   return (
     <div>
       <div
-        className={clsx(styles.node, isPath && styles.nodeActive)}
+        className={clsx(
+          styles.node,
+          isPath && styles.nodeActive,
+          nodeColors.get(message.id) && styles.branchColored
+        )}
         style={{
           paddingLeft: Math.min(depth, 6) * 12,
-          background: nodeColors.get(message.id),
+          ...(branchTint(nodeColors.get(message.id)) ?? {}),
         }}
       >
         {children.length > 0 ? (
@@ -1161,6 +1544,7 @@ const TreeNode = ({
           </span>
           {children.length > 1 ? <span className={styles.badge}>{children.length} 支</span> : null}
         </button>
+        {orphanBranch ? <BranchChip branch={orphanBranch} onName={onNameBranch} /> : null}
       </div>
       {open
         ? children.map((child) => (
@@ -1171,8 +1555,11 @@ const TreeNode = ({
               depth={depth + 1}
               childrenMap={childrenMap}
               pathSet={pathSet}
+              openIds={openIds}
               nodeColors={nodeColors}
               pinnedId={pinnedId}
+              branchStructure={branchStructure}
+              onNameBranch={onNameBranch}
             />
           ))
         : null}
@@ -1240,7 +1627,7 @@ const TrashOverlay = () => {
       key={value ?? 'start'}
       type="button"
       className={styles.result}
-      style={anchorChoice === value ? { background: '#eef2ff' } : undefined}
+      style={anchorChoice === value ? { background: 'var(--dsw-alias-button-ghost-active-fill)' } : undefined}
       onClick={() => setAnchorChoice(value)}
     >
       {isOriginal ? '📍 ' : ''}
@@ -1327,7 +1714,7 @@ const TrashOverlay = () => {
                   <div
                     key={item.id}
                     style={{
-                      borderTop: '1px solid #eee',
+                      borderTop: '1px solid var(--dsw-alias-border-l2)',
                       padding: '8px 0',
                       fontSize: 12,
                       lineHeight: 1.6,
@@ -1401,7 +1788,7 @@ const previewContentText = (content: unknown): string => {
         return String(b.text ?? '')
       }
       if (b.type === 'thinking') {
-        return '（思考，只有停止后继续时才会带当前轮）' + String(b.thinking ?? '')
+        return '（思考，只有接着「继续生成」时才会带当前轮）' + String(b.thinking ?? '')
       }
       if (b.type === 'image') {
         return '（图片附件）'
@@ -1435,20 +1822,27 @@ const PreviewOverlay = () => {
   const mcpEnabled = useMcpSettings((state) => state.enabled)
   const mcpUrl = useMcpSettings((state) => state.url)
   const mcpAutoRetrieve = useMcpSettings((state) => state.autoRetrieve)
-  const [memoryText, setMemoryText] = useState('')
+  const previewAnswer = useExtras((state) => state.previewAnswer)
+  const previewTarget =
+    previewAnswer && activeSession && previewAnswer.sessionId === activeSession.id
+      ? activeSession.messages.find((message) => message.id === previewAnswer.messageId)
+      : undefined
+  const targetInjection =
+    previewTarget && previewTarget.role === 'assistant' ? previewTarget.mcpInjection : undefined
+  const [memoryResult, setMemoryResult] = useState<McpRetrieveResult | null>(null)
   const [memoryLoading, setMemoryLoading] = useState(false)
   useEffect(() => {
     let cancelled = false
     if (!mcpEnabled || !mcpUrl.trim() || !mcpAutoRetrieve) {
-      setMemoryText('')
+      setMemoryResult(null)
       setMemoryLoading(false)
       return
     }
     setMemoryLoading(true)
-    setMemoryText('')
-    void retrieveMemories(draftText).then((text) => {
+    setMemoryResult(null)
+    void retrieveMemories(draftText).then((result) => {
       if (!cancelled) {
-        setMemoryText(text)
+        setMemoryResult(result)
         setMemoryLoading(false)
       }
     })
@@ -1456,6 +1850,7 @@ const PreviewOverlay = () => {
       cancelled = true
     }
   }, [mcpEnabled, mcpUrl, mcpAutoRetrieve, draftText])
+  const memoryText = memoryResult?.text ?? ''
   const path = useMemo(
     () => (activeSession ? getVisibleMessages(activeSession) : []),
     [activeSession]
@@ -1499,7 +1894,11 @@ const PreviewOverlay = () => {
     <div className={styles.overlay} onClick={closePanel}>
       <div className={styles.dialog} onClick={(event) => event.stopPropagation()}>
         <div className={styles.dialogHead}>
-          <div className={styles.dialogTitle}>这轮我看到了什么（下次发送的上下文预览）</div>
+          <div className={styles.dialogTitle}>
+            {previewTarget
+              ? '这轮我看到了什么（这条回答的 MCP 记录 + 下次发送预览）'
+              : '这轮我看到了什么（下次发送的上下文预览）'}
+          </div>
           <button type="button" className={styles.close} onClick={closePanel}>
             ✕
           </button>
@@ -1509,10 +1908,79 @@ const PreviewOverlay = () => {
             <div className={styles.muted}>先打开一个会话。</div>
           ) : (
             <>
+              {previewTarget ? (
+                <div
+                  style={{
+                    marginBottom: 12,
+                    padding: '8px 10px',
+                    borderRadius: 8,
+                    background: 'var(--dsw-alias-interactive-bg-hover)',
+                    fontSize: 12,
+                    lineHeight: 1.7,
+                  }}
+                >
+                  <div style={{ fontWeight: 600, marginBottom: 4 }}>
+                    这条回答实际看到的 MCP
+                  </div>
+                  {targetInjection ? (
+                    <>
+                      <div>
+                        <b>{targetInjection.shortName}</b>
+                        {targetInjection.serverName &&
+                        targetInjection.serverName !== targetInjection.shortName
+                          ? `（${targetInjection.serverName}）`
+                          : ''}
+                        {' · '}
+                        {targetInjection.status === 'injected'
+                          ? `已注入${
+                              targetInjection.count !== undefined
+                                ? ` · 约 ${targetInjection.count} 段`
+                                : ''
+                            }`
+                          : targetInjection.status === 'failed'
+                            ? `未注入（失败：${targetInjection.error ?? '未知原因'}）`
+                            : '未注入（已触发，但没有检索到记忆）'}
+                      </div>
+                      {targetInjection.status === 'injected' && targetInjection.text ? (
+                        <div
+                          style={{
+                            whiteSpace: 'pre-wrap',
+                            background: 'var(--dsw-alias-bg-base)',
+                            borderRadius: 8,
+                            padding: '6px 8px',
+                            marginTop: 6,
+                          }}
+                        >
+                          {targetInjection.text}
+                        </div>
+                      ) : null}
+                    </>
+                  ) : (
+                    <div className={styles.muted}>这条回答没有 MCP 注入记录。</div>
+                  )}
+                  <div className={styles.muted} style={{ marginTop: 6 }}>
+                    来自这条回答请求时的记录，不是下面下次发送预览的结果。
+                  </div>
+                </div>
+              ) : null}
+              {previewTarget ? (
+                <div style={{ fontWeight: 600, marginBottom: 6 }}>下次发送预览</div>
+              ) : null}
               <div className={styles.muted} style={{ marginBottom: 8 }}>
                 {MODEL} · 深度思考{thinking ? '开' : '关'} · 智能搜索{search ? '开' : '关'} · 共{' '}
                 {preview.length} 条消息 · 只是预览，不会发送
               </div>
+              {memoryResult?.triggered &&
+              memoryResult.injection &&
+              memoryResult.injection.status !== 'injected' ? (
+                <div className={styles.muted} style={{ marginBottom: 8 }}>
+                  MCP 已触发，但这轮预览的检索未注入
+                  {memoryResult.injection.status === 'failed'
+                    ? `：${memoryResult.injection.error ?? '未知原因'}`
+                    : '（没有检索到记忆）'}
+                  。
+                </div>
+              ) : null}
               <div
                 style={{
                   display: 'flex',
@@ -1531,7 +1999,7 @@ const PreviewOverlay = () => {
                   <div
                     style={{
                       whiteSpace: 'pre-wrap',
-                      background: '#f6f7fb',
+                      background: 'var(--dsw-alias-interactive-bg-hover)',
                       borderRadius: 8,
                       padding: '6px 8px',
                       marginTop: 2,
@@ -1556,7 +2024,10 @@ const PreviewOverlay = () => {
                       <div
                         style={{
                           whiteSpace: 'pre-wrap',
-                          background: role === 'assistant' ? '#f2f5ff' : '#f6f7fb',
+                          background:
+                            role === 'assistant'
+                              ? 'var(--dsw-alias-button-ghost-active-fill)'
+                              : 'var(--dsw-alias-interactive-bg-hover)',
                           borderRadius: 8,
                           padding: '6px 8px',
                           marginTop: 2,
@@ -1569,7 +2040,7 @@ const PreviewOverlay = () => {
                 })}
               </div>
               <div className={styles.muted} style={{ marginTop: 10 }}>
-                说明：历史轮次的思考不回传（只有停止后「继续」时才带当前轮思考）；被拒绝/失败/空回答的轮次不进上下文；附件在发送前才补传；以上与真正发送用同一套转换规则。
+                说明：历史轮次的思考不回传（只有「继续生成」时才带当前轮思考）；被拒绝/失败/空回答的轮次不进上下文；附件在发送前才补传；以上与真正发送用同一套转换规则。
               </div>
             </>
           )}

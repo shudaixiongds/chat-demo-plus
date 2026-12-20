@@ -35,6 +35,7 @@ import {
 import {
   toSessionSummary,
   type AssistantMessage,
+  type BranchLabel,
   type FileAttachment,
   type Message,
   type Session,
@@ -819,11 +820,19 @@ export const setBranchLabel = (
   const color = label.color?.trim()
   updateSession(sessionId, (current) => {
     const branchLabels = { ...(current.branchLabels ?? {}) }
-    if (name || color) {
-      branchLabels[branchId] = {
-        ...(name ? { name } : {}),
-        ...(color ? { color } : {}),
-      }
+    const existing = branchLabels[branchId]
+    const nextLabel: BranchLabel = {
+      ...(name ? { name } : {}),
+      ...(color ? { color } : {}),
+      ...(color
+        ? existing?.color === color && existing.colorSetAt !== undefined
+          ? { colorSetAt: existing.colorSetAt }
+          : { colorSetAt: Date.now() }
+        : {}),
+      ...(existing?.followParent ? { followParent: true } : {}),
+    }
+    if (Object.keys(nextLabel).length > 0) {
+      branchLabels[branchId] = nextLabel
     } else {
       delete branchLabels[branchId]
     }
@@ -833,6 +842,30 @@ export const setBranchLabel = (
     } else {
       delete next.branchLabels
     }
+    return next
+  })
+  persist(sessionId)
+  return true
+}
+
+/** 分支树：打开后，所有没有自己名字/颜色的子支（已有和以后新建）都会跟随父支；关闭后都不跟。 */
+export const setNameFollow = (sessionId: string, enabled: boolean): boolean => {
+  if (get().importingHistory || deletingSessions.has(sessionId)) {
+    return false
+  }
+  if (getStreamController(sessionId)) {
+    return false
+  }
+  const session = getSession(sessionId)
+  if (!session) {
+    return false
+  }
+  updateSession(sessionId, (current) => {
+    if (enabled) {
+      return { ...current, nameFollow: true }
+    }
+    const next: Session = { ...current }
+    delete next.nameFollow
     return next
   })
   persist(sessionId)
@@ -1182,7 +1215,13 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
               .trim()
           : ''
         const baseSystem = readSystemPrompt()
-        const memoryText = await retrieveMemories(prepared.question.content ?? '')
+        const memoryResult = await retrieveMemories(prepared.question.content ?? '')
+        const memoryText = memoryResult.text
+        if (memoryResult.triggered && memoryResult.injection) {
+          reply = { ...reply, mcpInjection: memoryResult.injection }
+          updateReply(sessionId, reply)
+          persist(sessionId)
+        }
         const systemParts = [baseSystem]
         if (summaryText) {
           systemParts.push('【此前对话的摘要（上下文已压缩，供继续对话参考）】\n' + summaryText)

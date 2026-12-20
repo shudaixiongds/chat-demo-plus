@@ -120,6 +120,57 @@
   margin-left: auto;
 }
 
+.mcpRow {
+  display: flex;
+  align-items: center;
+  margin-top: 4px;
+}
+
+.mcpTag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 6px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: transparent;
+  font-size: 10px;
+  line-height: 1.5;
+  color: var(--dsw-alias-label-tertiary, #888);
+  cursor: pointer;
+}
+
+.mcpTag:hover {
+  border-color: rgba(127, 127, 127, 0.35);
+  background: var(--dsw-alias-interactive-bg-hover, #f5f5f5);
+}
+
+.mcpTagOn {
+  border-style: solid;
+  border-color: #d7e0ff;
+  background: #eef2ff;
+  color: #4d5b9e;
+}
+
+.mcpTagOff {
+  border-style: dashed;
+  border-color: rgba(127, 127, 127, 0.45);
+  color: var(--dsw-alias-label-tertiary, #999);
+}
+
+.mcpTagDot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: 0.75;
+}
+
+.mcpTagOff .mcpTagDot {
+  background: transparent;
+  border: 1px solid currentColor;
+}
+
 .summary {
   display: flex;
   align-items: center;
