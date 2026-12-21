@@ -55,7 +55,9 @@ import {
   setChatBackgroundDim,
   setLocale,
   setLocation,
+  setLongPasteToTxt,
   setLongPressSelect,
+  LONG_PASTE_TXT_THRESHOLD,
   setThemePreference,
   setTtsVoice,
   setVoiceInputEnabled,
@@ -206,6 +208,7 @@ const SettingsContent = ({
               ) : section === 'advanced' ? (
                 <>
                   <CompressionSetting />
+                  <LongPasteToTxtSetting />
                   <McpSetting />
                   <SystemPromptSetting />
                   <ManualSetting />
@@ -766,6 +769,29 @@ const TextSelectionSetting = () => {
             { value: 'off', label: '关闭' },
           ]}
           onChange={(value) => setLongPressSelect(value === 'on')}
+        />
+      }
+    />
+  )
+}
+
+/** 超长粘贴转 TXT 附件：默认关闭；固定阈值，防止用户填太大又卡。 */
+const LongPasteToTxtSetting = () => {
+  const enabled = useSettings((state) => state.longPasteToTxt)
+  return (
+    <SettingCell
+      label="超长粘贴转 TXT 附件"
+      description={`默认关闭。开启后，在输入框粘贴或输入法插入超过 ${LONG_PASTE_TXT_THRESHOLD.toLocaleString()} 字的纯文本，会自动转成 .txt 附件（仍由你自己点发送）；关闭时保持原版直接粘贴，超长文本可能延迟。转出的 TXT 附件在 App 内不支持查看/编辑，要改就关掉开关后用输入框。原版输入框如此，Plus 优先不改壳；附件也会按模型输入计费。`}
+      status={null}
+      action={
+        <Select
+          ariaLabel="超长粘贴转 TXT 附件"
+          value={enabled ? 'on' : 'off'}
+          options={[
+            { value: 'off', label: '关闭' },
+            { value: 'on', label: '开启' },
+          ]}
+          onChange={(value) => setLongPasteToTxt(value === 'on')}
         />
       }
     />

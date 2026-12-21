@@ -1,5 +1,5 @@
 import clsx from 'clsx'
-import { memo, useCallback, useEffect, useLayoutEffect, useRef } from 'react'
+import { memo, useCallback, useEffect, useLayoutEffect, useRef, type ChangeEvent } from 'react'
 import {
   IconGlobeLanguageOutline14,
   IconPaperclipOutline16,
@@ -7,7 +7,12 @@ import {
   IconStopFill16,
   IconThinkOutline14,
 } from '../base/icons.js'
-import { setSearch, setThinking, useSettings } from '../../services/settings.js'
+import {
+  LONG_PASTE_TXT_THRESHOLD,
+  setSearch,
+  setThinking,
+  useSettings,
+} from '../../services/settings.js'
 import { useIsMobile } from '../../app/viewport.js'
 import { sendMessage, stopReply, useChatStore } from '../../services/chat/store.js'
 import {
@@ -41,6 +46,25 @@ export const ChatInput = memo(function ChatInput({ sessionId }: { sessionId: str
   return <Input key={sessionId === null ? 'new' : `session:${sessionId}`} sessionId={sessionId} />
 })
 
+/** 从两次输入值里找出这次新插入的那一段；键盘剪贴板不触发 paste 时也能认出来。 */
+const insertedTextOf = (previous: string, next: string): { start: number; text: string } => {
+  const minLength = Math.min(previous.length, next.length)
+  let start = 0
+  while (start < minLength && previous.charCodeAt(start) === next.charCodeAt(start)) {
+    start += 1
+  }
+  let suffix = 0
+  while (
+    suffix < previous.length - start &&
+    suffix < next.length - start &&
+    previous.charCodeAt(previous.length - 1 - suffix) ===
+      next.charCodeAt(next.length - 1 - suffix)
+  ) {
+    suffix += 1
+  }
+  return { start, text: next.slice(start, next.length - suffix) }
+}
+
 const Input = ({ sessionId }: { sessionId: string | null }) => {
   const t = useTranslate()
   const draft = useDrafts((state) => state.drafts.get(sessionId) ?? EMPTY_DRAFT)
@@ -64,6 +88,7 @@ const Input = ({ sessionId }: { sessionId: string | null }) => {
   const isMobile = useIsMobile()
   const search = useSettings((state) => state.search)
   const voiceInputEnabled = useSettings((state) => state.voiceInputEnabled)
+  const longPasteToTxt = useSettings((state) => state.longPasteToTxt)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const togglesRef = useRef<HTMLDivElement>(null)
@@ -93,6 +118,46 @@ const Input = ({ sessionId }: { sessionId: string | null }) => {
     if (error) {
       showToast(error)
     }
+  }
+  /** 超长粘贴转成 .txt 附件；没有 API Key 或加附件失败时返回 false，退回原版粘贴。 */
+  const pasteLongTextAsTxt = (text: string): boolean => {
+    const apiKey = useSettings.getState().apiKey
+    if (
+      !longPasteToTxt ||
+      !apiKey ||
+      useChatStore.getState().importingHistory ||
+      text.length <= LONG_PASTE_TXT_THRESHOLD
+    ) {
+      return false
+    }
+    const now = new Date()
+    const pad = (value: number) => String(value).padStart(2, '0')
+    const name =
+      `长文本-${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}` +
+      `-${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}.txt`
+    const error = addDraftFiles(sessionId, [new File([text], name, { type: 'text/plain' })], apiKey)
+    if (error) {
+      showToast(error)
+      return false
+    }
+    showToast('文本较长，已转为 TXT 附件（不支持在 App 内编辑）；确认好后自己点发送')
+    return true
+  }
+  /** 兜底：键盘剪贴板用输入法直接塞字时不走 paste，改在内容变化里截下来。 */
+  const handleChange = (event: ChangeEvent<HTMLTextAreaElement>) => {
+    const next = event.target.value
+    if (longPasteToTxt) {
+      const inserted = insertedTextOf(text, next)
+      if (
+        inserted.text.length > LONG_PASTE_TXT_THRESHOLD &&
+        pasteLongTextAsTxt(inserted.text)
+      ) {
+        event.currentTarget.value = text
+        event.currentTarget.setSelectionRange(inserted.start, inserted.start)
+        return
+      }
+    }
+    setText(next)
   }
   const retryFile = useCallback(
     (id: string) => {
@@ -190,7 +255,22 @@ const Input = ({ sessionId }: { sessionId: string | null }) => {
           autoFocus={!isMobile}
           disabled={importingHistory}
           value={text}
-          onChange={(event) => setText(event.target.value)}
+          onBeforeInput={(event) => {
+            if (!longPasteToTxt) {
+              return
+            }
+            const input = event.nativeEvent as InputEvent
+            const inserted = input.data ?? input.dataTransfer?.getData('text/plain')
+            if (
+              input.cancelable &&
+              inserted &&
+              inserted.length > LONG_PASTE_TXT_THRESHOLD &&
+              pasteLongTextAsTxt(inserted)
+            ) {
+              event.preventDefault()
+            }
+          }}
+          onChange={handleChange}
           onMouseDown={(event) => {
             // 首次点击时手动聚焦，避免 Safari 把整个页面滚到输入框位置。
             if (isMobile && event.button === 0 && document.activeElement !== event.currentTarget) {
@@ -209,6 +289,13 @@ const Input = ({ sessionId }: { sessionId: string | null }) => {
             if (files.length > 0) {
               event.preventDefault()
               acceptFiles(files)
+              return
+            }
+            if (longPasteToTxt) {
+              const text = event.clipboardData.getData('text/plain')
+              if (text.length > LONG_PASTE_TXT_THRESHOLD && pasteLongTextAsTxt(text)) {
+                event.preventDefault()
+              }
             }
           }}
         />

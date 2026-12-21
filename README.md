@@ -41,6 +41,7 @@
 - **阅读辅助**：消息区左侧四个跳转按钮（上一轮 / 下一轮 / 回顶部 / 回底部）和右侧可拖动的整体滚动条，都是滑动时出现
 - **防手滑**「删除全部对话」收进默认折叠的「危险操作」区，需要展开并再次确认
 - **草稿自动保存**：输入框中未发送的文字会被保存，页面重载后可恢复
+- **超长粘贴转 TXT 附件（可选）**：设置 → 高级 →「超长粘贴转 TXT 附件」，默认关闭。开启后，长按粘贴或键盘剪贴板插入超过 4,000 字的纯文本，会在进入输入框前直接转成 `.txt` 附件，仍由你点发送；不自动发送，阈值固定。转出的 TXT 附件在 App 内不支持查看/编辑，需要修改请关闭开关后使用输入框（可能卡顿）。这是绕开官方原版 WebView 输入框的限制，不改 Android 壳
 - **关于**：设置里显示当前版本号、免费声明和作者签名校验结果
 - **使用说明自带**：安装 / 升级后自动在对话列表生成一条「📖 Chat Demo Plus 使用说明」；按使用场景分成 7 组，开头有总目录，每组开头有小标题和简介；说明书内容版本更新时自动刷新，新改动带 **🆕 本次更新** 标记。删掉后不会自动塞回，可在 设置 → 高级 → 使用说明对话 重新载入
 - **长按复制键选择文本**：每条消息的复制键点按复制整条；长按约半秒打开「选择文本」层，点起点/终点、高亮选中文字，可复制或分享，也可全选。设置 → 通用可关闭（默认开启）
@@ -91,14 +92,14 @@ NODE_ENV=production pnpm exec rspack build -c rspack.config.ts
 - **联网**：聊天只连 `https://api.deepseek.com`（聊天、文件上传、余额、DeepSeek 在线语音、语音转文字 ASR）；另有一个「去充值」外链 `https://platform.deepseek.com/top_up`，只在你点击时用浏览器打开。没有统计、广告或第三方服务器。**如果你在 设置 → 高级 → MCP 记忆 里填了地址并启用**，App 才会直接连你填的 MCP 服务器（支持同一 WiFi 下的 `http://` 地址，所以 manifest 打开了 `usesCleartextTraffic`，WebView 也允许混合内容）；建议只在可信家庭 WiFi 下使用局域网明文地址，不要用公共网络。不启用 MCP 时不会发起任何额外连接。
 - **数据**：对话与设置都存在手机本地（WebView 的 IndexedDB / localStorage），不会上传到除 DeepSeek API 以外的地方。
 
-当前发布版 **v4.13.2**（`release/ChatDemoPlus-v4.13.2.apk`，1,976,303 字节，versionCode 67）：
+当前发布版 **v4.13.3**（`release/ChatDemoPlus-v4.13.3.apk`，1,980,399 字节，versionCode 73）：
 
-- SHA-256：`6899f2949a2849e7761be143e0d0f755ef2d347ba17a160023993f332de1a9d7`
+- SHA-256：`f46b5f8609f541223ec1802e776716281d22165a1fe335a10cb9cccf3f38d8a6`
 - 签名证书 SHA-256：`d27b8b4e3f941253e4d77a233ffbea2e5a4a1d6ca997233ed9b3524b75036a5c`（自签，CN=chatdemo, O=local）
 - 正式版已关闭 WebView 调试（不调用 `WebView.setWebContentsDebuggingEnabled`）
 - 壳源码曾请 DeepSeek 官方 App 的 AI 阅读过，结论是行为克制、未发现后门；仅作参考，不是官方认证
 
-核对方法：下载后比对 SHA-256（Windows：`certutil -hashfile ChatDemoPlus-v4.13.2.apk SHA256`），或用 `apksigner verify --print-certs` 查看签名证书；也可以根据本仓库的源码和 `android/build.ps1` 自行构建（本项目没有 build.gradle，minSdk/target 写在 `android/AndroidManifest.xml`：minSdk 24、target 29；默认权限只申请 INTERNET；可选语音转文字使用 RECORD_AUDIO + MODIFY_AUDIO_SETTINGS，默认关闭，开启后才申请）。
+核对方法：下载后比对 SHA-256（Windows：`certutil -hashfile ChatDemoPlus-v4.13.3.apk SHA256`），或用 `apksigner verify --print-certs` 查看签名证书；也可以根据本仓库的源码和 `android/build.ps1` 自行构建（本项目没有 build.gradle，minSdk/target 写在 `android/AndroidManifest.xml`：minSdk 24、target 29；默认权限只申请 INTERNET；可选语音转文字使用 RECORD_AUDIO + MODIFY_AUDIO_SETTINGS，默认关闭，开启后才申请）。
 
 ### 发布签名与升级
 

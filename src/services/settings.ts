@@ -4,6 +4,9 @@ import { normalizeLocation, type UserLocation } from './location.js'
 
 export type Locale = 'zh-CN' | 'en-US'
 
+/** 超长粘贴自动转 TXT 附件的固定阈值（字符数；不开放给用户改）。 */
+export const LONG_PASTE_TXT_THRESHOLD = 4000
+
 /** 主题偏好；默认跟随系统 */
 export type ThemePreference = 'light' | 'dark' | 'system'
 
@@ -16,6 +19,8 @@ type Settings = {
   ttsVoice: TtsVoice
   /** 语音转文字：默认关闭；关闭时不请求/使用麦克风 */
   voiceInputEnabled: boolean
+  /** 超长粘贴转 TXT 附件：默认关闭 */
+  longPasteToTxt: boolean
   /** 长按消息的复制键打开选择文本层；默认开启，可在设置里关闭。 */
   longPressSelect: boolean
   /** 聊天区背景图（压缩后的 JPEG data URL）；null 表示默认纯色。 */
@@ -34,6 +39,7 @@ const KEYS = {
   themePreference: 'chat-demo:theme-preference',
   ttsVoice: 'chat-demo:tts-voice',
   voiceInputEnabled: 'chat-demo:voice-input-enabled',
+  longPasteToTxt: 'chat-demo:long-paste-to-txt',
   longPressSelect: 'chat-demo:long-press-select',
   chatBackground: 'chat-demo:chat-background',
   chatBackgroundDim: 'chat-demo:chat-background-dim',
@@ -106,6 +112,7 @@ export const useSettings = create<Settings>(() => ({
   themePreference: initialThemePreference(),
   ttsVoice: initialTtsVoice(),
   voiceInputEnabled: read(KEYS.voiceInputEnabled) === 'true',
+  longPasteToTxt: read(KEYS.longPasteToTxt) === 'true',
   longPressSelect: read(KEYS.longPressSelect) !== 'false',
   chatBackground: read(KEYS.chatBackground) || null,
   chatBackgroundDim: (() => {
@@ -141,6 +148,11 @@ export const setTtsVoice = (ttsVoice: TtsVoice) => {
 export const setVoiceInputEnabled = (voiceInputEnabled: boolean) => {
   write(KEYS.voiceInputEnabled, String(voiceInputEnabled))
   useSettings.setState({ voiceInputEnabled })
+}
+
+export const setLongPasteToTxt = (longPasteToTxt: boolean) => {
+  write(KEYS.longPasteToTxt, String(longPasteToTxt))
+  useSettings.setState({ longPasteToTxt })
 }
 
 export const setLongPressSelect = (longPressSelect: boolean) => {
