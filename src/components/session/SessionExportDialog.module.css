@@ -36,6 +36,13 @@
   margin-left: 4px;
 }
 
+.estimate {
+  margin: -2px 0 8px 4px;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--dsw-alias-label-tertiary, #888);
+}
+
 .list {
   display: flex;
   flex-direction: column;

@@ -8,10 +8,17 @@ import { saveFile } from '../../services/download.js'
 import { shareText } from '../../utils/share.js'
 import { showToast } from '../base/toastState.js'
 import { createId } from '../../utils/id.js'
-import type { Message, Session } from '../../services/chat/types.js'
+import { estimateSelectedContentTokens } from '../../services/chat/nextContext.js'
+import type { AssistantMessage, Message, Session, UserMessage } from '../../services/chat/types.js'
 import styles from './SessionExportDialog.module.css'
 
-type Round = { userId: string; userText: string; replyText: string }
+type Round = {
+  userId: string
+  userText: string
+  replyText: string
+  user: UserMessage
+  reply: AssistantMessage
+}
 
 const buildRounds = (session: Session): Round[] => {
   const path = getVisibleMessages(session)
@@ -24,6 +31,8 @@ const buildRounds = (session: Session): Round[] => {
         userId: user.id,
         userText: messageTextOf(user) || '（图片/附件）',
         replyText: messageTextOf(reply) || '（无文字内容）',
+        user,
+        reply,
       })
       i += 1
     }
@@ -31,8 +40,7 @@ const buildRounds = (session: Session): Round[] => {
   return rounds
 }
 
-const sanitizeName = (name: string) =>
-  (name || 'chat').replace(/[\\/:*?"<>|]/g, '_').slice(0, 40)
+const sanitizeName = (name: string) => (name || 'chat').replace(/[\\/:*?"<>|]/g, '_').slice(0, 40)
 
 const buildSelectedMarkdown = (session: Session, selected: Set<string>): string => {
   const path = getVisibleMessages(session)
@@ -179,6 +187,10 @@ export const SessionExportDialog = ({
   )
   const [busy, setBusy] = useState(false)
   const allSelected = rounds.length > 0 && selected.size === rounds.length
+  const selectedContentTokens = useMemo(
+    () => estimateSelectedContentTokens(rounds.filter((round) => selected.has(round.userId))),
+    [rounds, selected]
+  )
   const toggle = (id: string) =>
     setSelected((previous) => {
       const next = new Set(previous)
@@ -317,19 +329,15 @@ export const SessionExportDialog = ({
           >
             全部 Markdown（含分支）
           </Button>
-          <Button
-            size="m"
-            variant="outlined"
-            disabled={busy}
-            onClick={() => void exportAllJson()}
-          >
+          <Button size="m" variant="outlined" disabled={busy} onClick={() => void exportAllJson()}>
             全部 JSON（含分支）
           </Button>
         </div>
       }
     >
       <div className={styles.hint}>
-        当前分支共 {rounds.length} 轮问答；勾选要带走的轮次。「新建对话」会把这些轮次复制成一个新会话，原对话不动。
+        当前分支共 {rounds.length}{' '}
+        轮问答；勾选要带走的轮次。「新建对话」会把这些轮次复制成一个新会话，原对话不动。
       </div>
       <div className={styles.toolbar}>
         <Button
@@ -345,6 +353,13 @@ export const SessionExportDialog = ({
         <span className={styles.count}>
           {allSelected ? '已全选' : '已选 ' + selected.size + ' 轮'}
         </span>
+      </div>
+      <div
+        className={styles.estimate}
+        title="按 1M 窗口粗估：只看选中的问答正文和附件，不含系统提示词、下一条提问和普通搜索临时结果。"
+      >
+        已选内容约 {((selectedContentTokens / 1_000_000) * 100).toFixed(1)}%（
+        {selectedContentTokens.toLocaleString()} / 1,000,000 tokens；含附件，不含系统提示词）
       </div>
       <div className={styles.list}>
         {rounds.length === 0 ? (
@@ -371,8 +386,9 @@ export const SessionExportDialog = ({
       </div>
       <div className={styles.note}>
         <b>格式怎么选：</b>
-        <br />· <b>ZIP（DeepSeek 官方格式）</b>：能导入本 App（导入历史选「仅添加」）、RikkaHub、官方
-        chat-demo；全部对话的 ZIP 在 设置 → 数据管理 → 导出所有历史对话。
+        <br />· <b>ZIP（DeepSeek 官方格式）</b>：能导入本
+        App（导入历史选「仅添加」）、RikkaHub、官方 chat-demo；全部对话的 ZIP 在 设置 → 数据管理 →
+        导出所有历史对话。
         <br />· <b>Markdown</b>：给人读、贴笔记、发给别人，不能导回任何 App。
         <br />· <b>JSON</b>：本 App 的完整原始结构（含分支/思考），用于备份或程序处理，不是 DeepSeek
         导入格式。

@@ -110,7 +110,7 @@ export const UsageDetails = ({ usage }: { usage: UsageLike }) => {
         估算费用：约 ¥{costOf(usage).toFixed(4)}（{peak ? '高峰' : '空闲'}时段价）
       </div>
       <div>
-        上下文：{contextTokens.toLocaleString()} / 1,000,000（
+        本轮占比：{contextTokens.toLocaleString()} / 1,000,000（
         {((contextTokens / CONTEXT_LIMIT) * 100).toFixed(1)}%）
       </div>
       <div style={{ color: '#8a8f9c' }}>按 deepseek-flash 当前价目估算，不是账单。</div>

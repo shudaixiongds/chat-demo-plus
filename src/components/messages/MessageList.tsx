@@ -14,6 +14,7 @@ import {
   type MessageVersions,
 } from '../../services/chat/branches.js'
 import { focusMessage, selectMessageVersion } from '../../services/chat/store.js'
+import { nextContextPercentOfSession } from '../../services/chat/nextContext.js'
 import { useExtras } from '../../services/chat/extras.js'
 import { useSettings } from '../../services/settings.js'
 import type { Session } from '../../services/chat/types.js'
@@ -86,6 +87,10 @@ export const MessageList = ({
   const scrollTopRef = useRef(0)
   const restoreScrollRef = useRef<{ messageId: string; top: number } | null>(null)
   const messages = getVisibleMessages(session)
+  const nextContextPercent = useMemo(
+    () => (streaming ? null : nextContextPercentOfSession(session)),
+    [session, streaming]
+  )
   const chatBackground = useSettings((state) => state.chatBackground)
   const chatBackgroundDim = useSettings((state) => state.chatBackgroundDim)
   const [windowSize, setWindowSize] = useState(RENDER_INITIAL_MESSAGES)
@@ -154,9 +159,7 @@ export const MessageList = ({
       return
     }
     const findSwitcher = () =>
-      scroll.querySelector<HTMLElement>(
-        `[data-message-version="${CSS.escape(anchor.messageId)}"]`
-      )
+      scroll.querySelector<HTMLElement>(`[data-message-version="${CSS.escape(anchor.messageId)}"]`)
     const switcher = findSwitcher()
     if (switcher) {
       scroll.scrollTop += switcher.getBoundingClientRect().top - anchor.top
@@ -507,138 +510,139 @@ export const MessageList = ({
             : undefined
         }
       >
-      {chatBackground ? (
-        <div
-          className={styles.bgLayer}
-          style={{ backgroundImage: `url("${chatBackground}")` }}
-          aria-hidden="true"
-        />
-      ) : null}
-      <div ref={isMobile ? undefined : scrollRef} className={styles.container}>
-        <div ref={isMobile ? scrollRef : undefined} className={styles.scroll}>
-          <div ref={contentRef} className={styles.column}>
-            {windowStart > 0 ? (
-              <button
-                type="button"
-                onClick={() => setWindowSize((value) => value + RENDER_MORE_MESSAGES)}
-                style={{
-                  display: 'block',
-                  margin: '0 auto 16px',
-                  padding: '6px 14px',
-                  border: '1px solid var(--dsw-alias-border-l2, #ccc)',
-                  borderRadius: 999,
-                  background: 'transparent',
-                  color: 'var(--dsw-alias-label-secondary, #666)',
-                  fontSize: 12,
-                  cursor: 'pointer',
-                }}
-              >
-                显示更早的 {windowStart} 条消息
-              </button>
-            ) : null}
-            {renderedMessages.map((message, index) => {
-              const absoluteIndex = windowStart + index
-              return message.role === 'user' ? (
-                <UserMessage
-                  key={message.id}
-                  sessionId={session.id}
-                  message={message}
-                  retryUploadId={uploadRetryId}
-                  isFirst={absoluteIndex === 0}
-                  isLast={absoluteIndex === lastIndex || absoluteIndex === lastIndex - 1}
-                  busy={streaming}
-                  versions={versions.get(message.id) ?? EMPTY_VERSIONS}
-                  onSelectVersion={selectVersion}
-                />
-              ) : message.summary ? (
-                <SummaryCard
-                  key={message.id}
-                  sessionId={session.id}
-                  message={message}
-                  busy={streaming}
-                />
-              ) : (
-                <AssistantMessage
-                  key={message.id}
-                  sessionId={session.id}
-                  message={message}
-                  isLast={absoluteIndex === lastIndex}
-                  streaming={streaming && absoluteIndex === lastIndex}
-                  busy={streaming}
-                  versions={versions.get(message.id) ?? EMPTY_VERSIONS}
-                  onSelectVersion={selectVersion}
-                />
-              )
-            })}
-            {topMode && windowEnd < messages.length ? (
-              <button
-                type="button"
-                onClick={() => setWindowSize((value) => value + RENDER_MORE_MESSAGES)}
-                style={{
-                  display: 'block',
-                  margin: '16px auto 0',
-                  padding: '6px 14px',
-                  border: '1px solid var(--dsw-alias-border-l2, #ccc)',
-                  borderRadius: 999,
-                  background: 'transparent',
-                  color: 'var(--dsw-alias-label-secondary, #666)',
-                  fontSize: 12,
-                  cursor: 'pointer',
-                }}
-              >
-                显示后续的 {messages.length - windowEnd} 条消息
-              </button>
-            ) : null}
+        {chatBackground ? (
+          <div
+            className={styles.bgLayer}
+            style={{ backgroundImage: `url("${chatBackground}")` }}
+            aria-hidden="true"
+          />
+        ) : null}
+        <div ref={isMobile ? undefined : scrollRef} className={styles.container}>
+          <div ref={isMobile ? scrollRef : undefined} className={styles.scroll}>
+            <div ref={contentRef} className={styles.column}>
+              {windowStart > 0 ? (
+                <button
+                  type="button"
+                  onClick={() => setWindowSize((value) => value + RENDER_MORE_MESSAGES)}
+                  style={{
+                    display: 'block',
+                    margin: '0 auto 16px',
+                    padding: '6px 14px',
+                    border: '1px solid var(--dsw-alias-border-l2, #ccc)',
+                    borderRadius: 999,
+                    background: 'transparent',
+                    color: 'var(--dsw-alias-label-secondary, #666)',
+                    fontSize: 12,
+                    cursor: 'pointer',
+                  }}
+                >
+                  显示更早的 {windowStart} 条消息
+                </button>
+              ) : null}
+              {renderedMessages.map((message, index) => {
+                const absoluteIndex = windowStart + index
+                return message.role === 'user' ? (
+                  <UserMessage
+                    key={message.id}
+                    sessionId={session.id}
+                    message={message}
+                    retryUploadId={uploadRetryId}
+                    isFirst={absoluteIndex === 0}
+                    isLast={absoluteIndex === lastIndex || absoluteIndex === lastIndex - 1}
+                    busy={streaming}
+                    versions={versions.get(message.id) ?? EMPTY_VERSIONS}
+                    onSelectVersion={selectVersion}
+                  />
+                ) : message.summary ? (
+                  <SummaryCard
+                    key={message.id}
+                    sessionId={session.id}
+                    message={message}
+                    busy={streaming}
+                  />
+                ) : (
+                  <AssistantMessage
+                    key={message.id}
+                    sessionId={session.id}
+                    message={message}
+                    isLast={absoluteIndex === lastIndex}
+                    nextContextPercent={absoluteIndex === lastIndex ? nextContextPercent : null}
+                    streaming={streaming && absoluteIndex === lastIndex}
+                    busy={streaming}
+                    versions={versions.get(message.id) ?? EMPTY_VERSIONS}
+                    onSelectVersion={selectVersion}
+                  />
+                )
+              })}
+              {topMode && windowEnd < messages.length ? (
+                <button
+                  type="button"
+                  onClick={() => setWindowSize((value) => value + RENDER_MORE_MESSAGES)}
+                  style={{
+                    display: 'block',
+                    margin: '16px auto 0',
+                    padding: '6px 14px',
+                    border: '1px solid var(--dsw-alias-border-l2, #ccc)',
+                    borderRadius: 999,
+                    background: 'transparent',
+                    color: 'var(--dsw-alias-label-secondary, #666)',
+                    fontSize: 12,
+                    cursor: 'pointer',
+                  }}
+                >
+                  显示后续的 {messages.length - windowEnd} 条消息
+                </button>
+              ) : null}
+            </div>
           </div>
+          {footer}
         </div>
-        {footer}
-      </div>
-      <div
-        ref={railRef}
-        className={styles.scrollRail}
-        onPointerDown={railPointerDown}
-        aria-hidden="true"
-      >
-        <div ref={thumbRef} className={styles.scrollThumb} />
-      </div>
-      <div ref={jumpRef} className={styles.jump}>
-        <button
-          type="button"
-          className={styles.jumpButton}
-          title="回到顶部"
-          aria-label="回到顶部"
-          onClick={scrollToTop}
+        <div
+          ref={railRef}
+          className={styles.scrollRail}
+          onPointerDown={railPointerDown}
+          aria-hidden="true"
         >
-          <JumpChevron up double />
-        </button>
-        <button
-          type="button"
-          className={styles.jumpButton}
-          title="上一轮"
-          aria-label="上一轮"
-          onClick={() => jumpTurn(-1)}
-        >
-          <JumpChevron up />
-        </button>
-        <button
-          type="button"
-          className={styles.jumpButton}
-          title="下一轮"
-          aria-label="下一轮"
-          onClick={() => jumpTurn(1)}
-        >
-          <JumpChevron />
-        </button>
-        <button
-          type="button"
-          className={styles.jumpButton}
-          title="回到底部"
-          aria-label="回到底部"
-          onClick={scrollToBottomNow}
-        >
-          <JumpChevron double />
-        </button>
-      </div>
+          <div ref={thumbRef} className={styles.scrollThumb} />
+        </div>
+        <div ref={jumpRef} className={styles.jump}>
+          <button
+            type="button"
+            className={styles.jumpButton}
+            title="回到顶部"
+            aria-label="回到顶部"
+            onClick={scrollToTop}
+          >
+            <JumpChevron up double />
+          </button>
+          <button
+            type="button"
+            className={styles.jumpButton}
+            title="上一轮"
+            aria-label="上一轮"
+            onClick={() => jumpTurn(-1)}
+          >
+            <JumpChevron up />
+          </button>
+          <button
+            type="button"
+            className={styles.jumpButton}
+            title="下一轮"
+            aria-label="下一轮"
+            onClick={() => jumpTurn(1)}
+          >
+            <JumpChevron />
+          </button>
+          <button
+            type="button"
+            className={styles.jumpButton}
+            title="回到底部"
+            aria-label="回到底部"
+            onClick={scrollToBottomNow}
+          >
+            <JumpChevron double />
+          </button>
+        </div>
       </div>
     </ScrollToBottomContext.Provider>
   )

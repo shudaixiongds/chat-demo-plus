@@ -163,10 +163,7 @@ const SettingsContent = ({
                     type="button"
                     role="tab"
                     aria-selected={section === item.value}
-                    className={clsx(
-                      styles.navItem,
-                      section === item.value && styles.navItemActive
-                    )}
+                    className={clsx(styles.navItem, section === item.value && styles.navItemActive)}
                     onClick={() => setSection(item.value)}
                   >
                     {item.icon}
@@ -462,14 +459,13 @@ const SystemVoiceSetting = () => {
       if (Array.isArray(parsed)) {
         setEngines(
           parsed
-            .filter(
-              (item): item is { package: string; label: string } =>
-                Boolean(
-                  item &&
-                    typeof item === 'object' &&
-                    typeof (item as { package?: unknown }).package === 'string' &&
-                    typeof (item as { label?: unknown }).label === 'string'
-                )
+            .filter((item): item is { package: string; label: string } =>
+              Boolean(
+                item &&
+                typeof item === 'object' &&
+                typeof (item as { package?: unknown }).package === 'string' &&
+                typeof (item as { label?: unknown }).label === 'string'
+              )
             )
             .map((item) => ({ package: item.package, label: item.label }))
         )
@@ -601,12 +597,7 @@ const SystemTtsSetting = () => {
                 }
               ).AndroidTTS
               const { rate, pitch } = useTtsEngine.getState()
-              bridge?.speak?.(
-                '这是一段测试语音，能听到就说明系统语音通了。',
-                'zh-CN',
-                rate,
-                pitch
-              )
+              bridge?.speak?.('这是一段测试语音，能听到就说明系统语音通了。', 'zh-CN', rate, pitch)
             } catch {
               /* ignore */
             }
@@ -647,9 +638,7 @@ const ChatBackgroundSetting = () => {
       <div className={styles.row}>
         <div className={styles.text}>
           <div className={styles.label}>聊天背景</div>
-          <div className={styles.description}>
-            只作用于聊天区，图片存本机、自动压缩，不上传。
-          </div>
+          <div className={styles.description}>只作用于聊天区，图片存本机、自动压缩，不上传。</div>
           {background ? (
             <div className={styles.backgroundControls}>
               <img className={styles.backgroundPreview} src={background} alt="聊天背景预览" />
@@ -721,7 +710,7 @@ const BalanceSetting = () => {
     <SettingCell
       label="账户余额"
       description={
-        (loading || value === null ? error ?? '查询中…' : error ?? '¥' + value.toFixed(2)) +
+        (loading || value === null ? (error ?? '查询中…') : (error ?? '¥' + value.toFixed(2))) +
         (low ? ' ⚠ 低于提醒值，该充值啦' : '') +
         '（提醒阈值 ¥' +
         warn +
@@ -1295,7 +1284,9 @@ const SettingsBackupSetting = ({ disabled }: { disabled: boolean }) => {
                   head[1] === 0x4b &&
                   (head[2] === 3 || head[2] === 5 || head[2] === 7)
                 if (isZip) {
-                  showToast('这是聊天记录 ZIP，不是设置备份。请用上方「导入历史对话」上传；「导入设置」只认设置 JSON。')
+                  showToast(
+                    '这是聊天记录 ZIP，不是设置备份。请用上方「导入历史对话」上传；「导入设置」只认设置 JSON。'
+                  )
                   return
                 }
                 const parsed: unknown = JSON.parse(await file.text())
@@ -1460,7 +1451,7 @@ const CompressionSetting = () => {
     <>
       <SettingCell
         label="压缩上下文"
-        description="聊长了把前面的对话压成一张「前情提要」卡（旧消息全部保留在分支树里）。手动入口：分支树面板底部 →「压缩上下文」。到自动压缩阈值的 90% 会弹一次提醒（未设阈值或自动压缩未生效时仍按 90%）。"
+        description="聊长了把前面的对话压成一张「前情提要」卡（旧消息全部保留在分支树里）。手动入口：分支树面板底部 →「压缩上下文」。提醒线和自动压缩按下一轮可持续上下文（约）算，不含普通搜索的临时网页结果；到自动压缩阈值的 90% 会弹一次提醒（未设阈值或自动压缩未生效时仍按 90%）。"
         status={null}
         action={null}
       />
@@ -1486,7 +1477,7 @@ const CompressionSetting = () => {
       />
       <SettingCell
         label="自动压缩阈值"
-        description="到了这个上下文百分比就自动压一次（留空 = 不自动压缩）。会在它的 90% 先弹提醒，不会没提示就自动压；留空或自动压缩未生效时，提醒线仍是 90%。"
+        description="到了这个下一轮可持续上下文百分比（约）就自动压一次（留空 = 不自动压缩）。会在它的 90% 先弹提醒，不会没提示就自动压；留空或自动压缩未生效时，提醒线仍是 90%。"
         status={null}
         action={
           <input
@@ -1721,7 +1712,8 @@ const SystemPromptSetting = () => {
           }
         >
           <div className={styles.importConfirmText}>
-            官方 chat-demo 的原句是「{OFFICIAL_SYSTEM_PROMPT}」。这里会直接替换它，修改可能影响回答风味（也可能让模型不再按官方风格回答）；留空保存或点「恢复官方原句」即可复原。
+            官方 chat-demo 的原句是「{OFFICIAL_SYSTEM_PROMPT}
+            」。这里会直接替换它，修改可能影响回答风味（也可能让模型不再按官方风格回答）；留空保存或点「恢复官方原句」即可复原。
           </div>
           <textarea
             value={draft}
@@ -1787,12 +1779,11 @@ const AboutSetting = () => {
     }
     setSigner(readSignerSha256())
   }, [])
-  const signerStatus =
-    !signer
-      ? '网页预览（APK 内会读取作者签名）'
-      : signer === OFFICIAL_SIGNER_SHA256
-        ? '校验通过：这是作者签名发布包'
-        : '校验不匹配：可能不是作者发布包，可能被二次打包；别花钱买免费包'
+  const signerStatus = !signer
+    ? '网页预览（APK 内会读取作者签名）'
+    : signer === OFFICIAL_SIGNER_SHA256
+      ? '校验通过：这是作者签名发布包'
+      : '校验不匹配：可能不是作者发布包，可能被二次打包；别花钱买免费包'
   return (
     <>
       <SettingCell

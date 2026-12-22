@@ -1,21 +1,24 @@
-import { useEffect } from 'react'
-import { contextPercentOfSession } from '../../services/chat/autoCompress.js'
+import { useEffect, useMemo } from 'react'
+import { nextContextPercentOfSession } from '../../services/chat/nextContext.js'
 import { contextWarningPercentOf, useCompressSettings } from '../../services/chat/compression.js'
 import { useContextWarning } from '../../services/chat/contextWarning.js'
 import { useExtras } from '../../services/chat/extras.js'
 import { useChatStore } from '../../services/chat/store.js'
 import styles from './ContextNotice.module.css'
 
-/** 当前分支上下文达到动态提示线时在顶部提示一次；叉掉后最后一条回答的百分比会变成橙色大字。 */
+/** 当前分支的下一轮可持续上下文达到动态提示线时在顶部提示一次；叉掉后最后一条回答的百分比会变成橙色大字。 */
 export const ContextNotice = () => {
-  const percent = useChatStore((state) => {
+  const activeSession = useChatStore((state) => {
     const id = state.activeId
-    if (id === null) {
-      return null
-    }
-    const session = state.sessionCache[id]
-    return session ? contextPercentOfSession(session) : null
+    return id === null ? undefined : state.sessionCache[id]
   })
+  const streaming = useChatStore(
+    (state) => state.activeId !== null && state.streaming[state.activeId] !== undefined
+  )
+  const percent = useMemo(
+    () => (activeSession && !streaming ? nextContextPercentOfSession(activeSession) : null),
+    [activeSession, streaming]
+  )
   const dismissed = useContextWarning((state) => state.dismissed)
   const dismiss = useContextWarning((state) => state.dismiss)
   const reset = useContextWarning((state) => state.reset)
@@ -37,7 +40,8 @@ export const ContextNotice = () => {
   return (
     <div className={styles.notice} role="status">
       <span className={styles.text}>
-        上下文已用 {percent.toFixed(1)}%（≥ {warningLabel}%）快满了，建议先把前面的对话压成摘要；旧内容仍会留在分支树里。
+        下一轮上下文已用约 {percent.toFixed(1)}%（≥ {warningLabel}
+        %）快满了，建议先把前面的对话压成摘要；旧内容仍会留在分支树里。
       </span>
       <button
         type="button"

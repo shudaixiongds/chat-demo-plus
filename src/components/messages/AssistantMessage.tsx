@@ -1,14 +1,15 @@
 import { useTranslate } from '../../i18n/index.js'
 import clsx from 'clsx'
 import { memo, useState } from 'react'
-import {
-  IconEditOutline16,
-  IconRefreshOutline16,
-  IconWarningOutline16,
-} from '../base/icons.js'
+import { IconEditOutline16, IconRefreshOutline16, IconWarningOutline16 } from '../base/icons.js'
 import { describeReply } from '../../services/chat/describe.js'
 import { canContinueReply } from '../../services/chat/reply.js'
-import { continueReply, editAssistantContent, regenerateReply, useChatStore } from '../../services/chat/store.js'
+import {
+  continueReply,
+  editAssistantContent,
+  regenerateReply,
+  useChatStore,
+} from '../../services/chat/store.js'
 import { isFavorite, useExtras, useFavorites } from '../../services/chat/extras.js'
 import { stopReadAloud } from '../../services/speech/readAloud.js'
 import { useInlineEditMarker } from '../../services/chat/inlineEdit.js'
@@ -45,6 +46,7 @@ export const AssistantMessage = memo(function AssistantMessage({
   busy,
   versions,
   onSelectVersion,
+  nextContextPercent,
 }: {
   sessionId: string
   message: AssistantMessageType
@@ -53,6 +55,8 @@ export const AssistantMessage = memo(function AssistantMessage({
   busy: boolean
   versions: MessageVersions
   onSelectVersion: SelectMessageVersion
+  /** 最后一条回答用：下一轮可持续上下文（约，1M 为 100%）。 */
+  nextContextPercent: number | null
 }) {
   const t = useTranslate()
   const view = useReplyView(message, streaming)
@@ -71,13 +75,6 @@ export const AssistantMessage = memo(function AssistantMessage({
   const lowBalance = isLast && isLowBalance({ value: balanceValue, warn: balanceWarn })
   const contextWarnDismissed = useContextWarning((state) => state.dismissed)
   const persona = usePersona()
-  const contextTokens = usage
-    ? (usage.input_tokens ?? 0) +
-      (usage.cache_creation_input_tokens ?? 0) +
-      (usage.cache_read_input_tokens ?? 0) +
-      (usage.output_tokens ?? 0)
-    : 0
-  const contextPct = contextTokens > 0 ? (contextTokens / 1_000_000) * 100 : null
   const compressMode = useCompressSettings((state) => state.mode)
   const compressThreshold = useCompressSettings((state) => state.threshold)
   const compressKeep = useCompressSettings((state) => state.keep)
@@ -86,12 +83,12 @@ export const AssistantMessage = memo(function AssistantMessage({
     compressThreshold,
     compressKeep
   )
-  // 上下文达到动态提示线且已叉掉提示后，最后一条回答的百分比变成橙色 2 倍大（提醒你该压缩了）。
+  // 下一轮可持续上下文达到动态提示线且已叉掉提示后，最后一条回答的百分比变成橙色 2 倍大（提醒你该压缩了）。
   const bigContextWarn =
     isLast &&
     contextWarnDismissed &&
-    contextPct !== null &&
-    contextPct >= contextWarningPercent
+    nextContextPercent !== null &&
+    nextContextPercent >= contextWarningPercent
   const thinkingText = message.blocks
     .map((block) => (block.type === 'thinking' ? block.thinking : ''))
     .filter(Boolean)
@@ -274,34 +271,34 @@ export const AssistantMessage = memo(function AssistantMessage({
           </span>
         </div>
       ) : null}
-      {!streaming && message.mcpInjection ? (
-        (() => {
-          const injection = message.mcpInjection
-          const injected = injection.status === 'injected'
-          const label = injected ? injection.shortName : `${injection.shortName} 未注入`
-          const title = injected
-            ? `本轮注入了 MCP 记忆（${injection.serverName ?? injection.shortName}${
-                injection.count !== undefined ? ` · 约 ${injection.count} 段` : ''
-              }）· 点击查看`
-            : injection.status === 'failed'
-              ? `MCP 已触发但注入失败：${injection.error ?? '未知原因'} · 点击查看`
-              : 'MCP 已触发，但这次没有检索到记忆 · 点击查看'
-          return (
-            <div className={styles.mcpRow}>
-              <button
-                type="button"
-                className={clsx(styles.mcpTag, injected ? styles.mcpTagOn : styles.mcpTagOff)}
-                title={title}
-                aria-label="查看这轮 MCP 注入"
-                onClick={() => useExtras.getState().openAnswerPreview(sessionId, message.id)}
-              >
-                <span className={styles.mcpTagDot} />
-                {label}
-              </button>
-            </div>
-          )
-        })()
-      ) : null}
+      {!streaming && message.mcpInjection
+        ? (() => {
+            const injection = message.mcpInjection
+            const injected = injection.status === 'injected'
+            const label = injected ? injection.shortName : `${injection.shortName} 未注入`
+            const title = injected
+              ? `本轮注入了 MCP 记忆（${injection.serverName ?? injection.shortName}${
+                  injection.count !== undefined ? ` · 约 ${injection.count} 段` : ''
+                }）· 点击查看`
+              : injection.status === 'failed'
+                ? `MCP 已触发但注入失败：${injection.error ?? '未知原因'} · 点击查看`
+                : 'MCP 已触发，但这次没有检索到记忆 · 点击查看'
+            return (
+              <div className={styles.mcpRow}>
+                <button
+                  type="button"
+                  className={clsx(styles.mcpTag, injected ? styles.mcpTagOn : styles.mcpTagOff)}
+                  title={title}
+                  aria-label="查看这轮 MCP 注入"
+                  onClick={() => useExtras.getState().openAnswerPreview(sessionId, message.id)}
+                >
+                  <span className={styles.mcpTagDot} />
+                  {label}
+                </button>
+              </div>
+            )
+          })()
+        : null}
       {streaming ? null : (
         <div className={styles.bottom}>
           <BranchSwitcher versions={versions} disabled={busy} onSelect={onSelectVersion} />
@@ -350,9 +347,8 @@ export const AssistantMessage = memo(function AssistantMessage({
                   text: responseText.slice(0, 200),
                   at: Date.now(),
                   sessionTitle:
-                    useChatStore
-                      .getState()
-                      .sessions.find((entry) => entry.id === sessionId)?.title ?? '',
+                    useChatStore.getState().sessions.find((entry) => entry.id === sessionId)
+                      ?.title ?? '',
                 })
               }
             />
@@ -366,7 +362,7 @@ export const AssistantMessage = memo(function AssistantMessage({
                 regenerateReply(sessionId, message.id)
               }}
             />
-            {contextPct !== null ? (
+            {isLast && nextContextPercent !== null ? (
               <span
                 style={{
                   fontSize: bigContextWarn ? 22 : 11,
@@ -375,14 +371,14 @@ export const AssistantMessage = memo(function AssistantMessage({
                   whiteSpace: 'nowrap',
                 }}
                 title={
-                  '上下文占用：' +
-                  contextTokens.toLocaleString() +
+                  '下一轮可持续上下文（已用约）：' +
+                  Math.round((nextContextPercent / 100) * 1_000_000).toLocaleString() +
                   ' / 1,000,000（' +
-                  contextPct.toFixed(1) +
-                  '%）'
+                  nextContextPercent.toFixed(1) +
+                  '%）；不含普通搜索临时结果、历史思考和失败轮'
                 }
               >
-                {contextPct.toFixed(1)}%
+                约 {nextContextPercent.toFixed(1)}%
               </span>
             ) : null}
           </div>
@@ -406,9 +402,7 @@ export const AssistantMessage = memo(function AssistantMessage({
         message.usage ? (
           <UsageDetails usage={message.usage} />
         ) : (
-          <div className={styles.noUsage}>
-            这条回答没有用量记录（导入的旧回答或更早的版本）
-          </div>
+          <div className={styles.noUsage}>这条回答没有用量记录（导入的旧回答或更早的版本）</div>
         )
       ) : null}
     </div>

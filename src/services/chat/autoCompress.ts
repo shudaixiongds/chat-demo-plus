@@ -7,27 +7,9 @@ import {
   useCompressSettings,
 } from './compression.js'
 import { useSettings } from '../settings.js'
-import type { Session } from './types.js'
+import { nextContextPercentOfSession } from './nextContext.js'
 
 const running = new Set<string>()
-
-/** 会话当前分支最后一条有 usage 的回答的上下文百分比（1M 为 100%）。 */
-export const contextPercentOfSession = (session: Session): number | null => {
-  const path = getVisibleMessages(session)
-  for (let i = path.length - 1; i >= 0; i -= 1) {
-    const message = path[i]
-    if (message.role !== 'assistant' || message.summary || !message.usage) {
-      continue
-    }
-    const tokens =
-      (message.usage.input_tokens ?? 0) +
-      (message.usage.cache_creation_input_tokens ?? 0) +
-      (message.usage.cache_read_input_tokens ?? 0) +
-      (message.usage.output_tokens ?? 0)
-    return (tokens / 1_000_000) * 100
-  }
-  return null
-}
 
 /**
  * 回答完成后调用：开了「无感自动」、填了阈值和保留轮次且到阈值，就自动压一次。
@@ -49,8 +31,8 @@ export const maybeAutoCompress = async (sessionId: string): Promise<string | nul
   if (!session) {
     return null
   }
-  const percent = contextPercentOfSession(session)
-  if (percent === null || percent < settings.threshold) {
+  const percent = nextContextPercentOfSession(session)
+  if (percent < settings.threshold) {
     return null
   }
   const path = getVisibleMessages(session)
@@ -70,9 +52,7 @@ export const maybeAutoCompress = async (sessionId: string): Promise<string | nul
       priorSummaryOf(path)
     )
     // 压缩成功后返回旧分支根 id，供「切回压缩前」提示使用。
-    return applyCompression(sessionId, text, keepIds, { auto: true })
-      ? (path[0]?.id ?? null)
-      : null
+    return applyCompression(sessionId, text, keepIds, { auto: true }) ? (path[0]?.id ?? null) : null
   } catch {
     return null
   } finally {
