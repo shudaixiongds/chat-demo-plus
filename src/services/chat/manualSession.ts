@@ -4,7 +4,7 @@ export type ManualRound = { question: string; answer: string; updated?: boolean 
 export const MANUAL_TITLE = '📖 Chat Demo Plus 使用说明'
 
 /** 说明书内容版本；每次更新说明书时递增，用来刷新已自带的说明会话。 */
-export const MANUAL_VERSION = '2026-12-22.04'
+export const MANUAL_VERSION = '2026-12-27.01'
 
 /** 分组顺序：目录 → 入门 → 对话与分支 → 上下文与检索 → 数据与分享 → 外观与语音 → 扩展与用量 → 安全与排错。 */
 export const manualRounds: ManualRound[] = [
@@ -131,7 +131,9 @@ export const manualRounds: ManualRound[] = [
   {
     question: '对话很长、分支点很多时，怎么避免卡？',
     answer: `- **聊天区**：点「回到顶部」只看最前面 40 条，不会把整条分支一次塞进 DOM；最下面会出现「显示后续的 N 条消息」，点一下继续加载；点「回到底部」回到最近 40 条的窗口
+- **搜旧消息**：搜索 / 收藏 / 分支树定位到旧消息时，只渲染目标前后各 20 条（约 41 条），不会把目标之后的整段都挂进 DOM；上/下可点「显示更早 / 显示后续」继续加载
 - **分支树**：对话超过 300 条时只列分支点；分支点很多时只先渲染当前附近约 40 个，滚到底自动加载下一段，2000+ 个也不会一打开就挂满`,
+    updated: true,
   },
   {
     question: '手机粘一大段字会卡，怎么办？',
@@ -143,7 +145,6 @@ export const manualRounds: ManualRound[] = [
 - TXT 附件和直接粘贴的正文一样，会发给模型并按输入计费
 - 添加附件时就会上传，和普通附件一样
 - 这个开关只是绕开输入框，不是把输入框修好了；目前官方开源原版也是这样`,
-    updated: true,
   },
   // 三、上下文与检索
   {

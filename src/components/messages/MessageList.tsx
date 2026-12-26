@@ -47,6 +47,8 @@ const EMPTY_VERSIONS: MessageVersions = { ids: [], index: -1 }
 /** 大对话首屏只渲染最近这么多条，往上加载更多（避免几千条消息一次塞满 DOM 卡死）。 */
 const RENDER_INITIAL_MESSAGES = 40
 const RENDER_MORE_MESSAGES = 80
+/** 搜索/收藏/分支定位到旧消息时，只围绕目标加载这么多条，不把目标之后的整段都塞进 DOM。 */
+const FOCUS_CONTEXT = 20
 
 /** 跳转箭头：单/双箭头（up 时朝上）；细线条、小尺寸，尽量不挡字。 */
 const JumpChevron = ({ double = false, up = false }: { double?: boolean; up?: boolean }) => (
@@ -96,13 +98,44 @@ export const MessageList = ({
   const [windowSize, setWindowSize] = useState(RENDER_INITIAL_MESSAGES)
   /** 顶部模式：只渲染从第 0 条开始的 windowSize 条，回顶不用把整条分支塞进 DOM。 */
   const [topMode, setTopMode] = useState(false)
+  /** 定位模式：只渲染目标前后一小段；目标可能深在长对话中间，不能把后半段全挂进 DOM。 */
+  const [focusRange, setFocusRange] = useState<{ start: number; end: number } | null>(null)
   useEffect(() => {
     setWindowSize(RENDER_INITIAL_MESSAGES)
     setTopMode(false)
+    setFocusRange(null)
   }, [session.id])
-  const windowStart = topMode ? 0 : Math.max(0, messages.length - windowSize)
-  const windowEnd = topMode ? Math.min(windowSize, messages.length) : messages.length
+  const normalStart = topMode ? 0 : Math.max(0, messages.length - windowSize)
+  const normalEnd = topMode ? Math.min(windowSize, messages.length) : messages.length
+  const windowStart = focusRange ? Math.min(focusRange.start, messages.length) : normalStart
+  const windowEnd = focusRange
+    ? Math.min(focusRange.end, messages.length)
+    : normalEnd
   const renderedMessages = messages.slice(windowStart, windowEnd)
+  const focusWindowFor = (index: number) => ({
+    start: Math.max(0, index - FOCUS_CONTEXT),
+    end: Math.min(messages.length, index + FOCUS_CONTEXT + 1),
+  })
+  const loadEarlier = () => {
+    if (focusRange) {
+      setFocusRange((range) =>
+        range ? { ...range, start: Math.max(0, range.start - RENDER_MORE_MESSAGES) } : range
+      )
+    } else {
+      setWindowSize((value) => value + RENDER_MORE_MESSAGES)
+    }
+  }
+  const loadLater = () => {
+    if (focusRange) {
+      setFocusRange((range) =>
+        range
+          ? { ...range, end: Math.min(messages.length, range.end + RENDER_MORE_MESSAGES) }
+          : range
+      )
+    } else {
+      setWindowSize((value) => value + RENDER_MORE_MESSAGES)
+    }
+  }
   const [previousVersions, setPreviousVersions] = useState(() =>
     buildMessageVersions(session, new Map())
   )
@@ -145,12 +178,12 @@ export const MessageList = ({
     if (pendingFocusScroll.current) {
       return
     }
-    if (topMode) {
+    if (topMode || focusRange) {
       return
     }
     stickyRef.current = true
     scrollToBottom()
-  }, [session.id, lastMessageId, scrollToBottom, topMode])
+  }, [session.id, lastMessageId, scrollToBottom, topMode, focusRange])
 
   useLayoutEffect(() => {
     const anchor = restoreScrollRef.current
@@ -191,9 +224,10 @@ export const MessageList = ({
 
   // 有新消息（用户发送/回答落盘）时退出顶部只读窗口，回到正常最近消息窗口。
   useEffect(() => {
-    if (topMode) {
+    if (topMode || focusRange) {
       setTopMode(false)
       setWindowSize(RENDER_INITIAL_MESSAGES)
+      setFocusRange(null)
     }
   }, [lastMessageId])
 
@@ -240,14 +274,11 @@ export const MessageList = ({
     if (index < 0) {
       return
     }
-    if (topMode) {
-      if (index >= windowSize) {
-        setWindowSize((value) => Math.max(value, index + 4))
-      }
-    } else if (index < windowStart) {
-      setWindowSize((value) => Math.max(value, messages.length - index + 4))
+    if (topMode || index < windowStart || index >= windowEnd) {
+      setTopMode(false)
+      setFocusRange(focusWindowFor(index))
     }
-  }, [session, windowStart, windowSize, messages, topMode])
+  }, [session, windowStart, windowEnd, messages, topMode])
 
   // 左侧四个跳转按钮：上一轮 / 下一轮（用户消息）、回顶、回底
   const jumpTurn = (direction: -1 | 1) => {
@@ -304,6 +335,7 @@ export const MessageList = ({
     }
     stickyRef.current = false
     pendingBottomScroll.current = false
+    setFocusRange(null)
     // 大对话只切到最前面的窗口，不把整条分支一次渲染进 DOM。
     if (!topMode && messages.length > RENDER_INITIAL_MESSAGES) {
       pendingTopScroll.current = true
@@ -332,10 +364,11 @@ export const MessageList = ({
       return
     }
     stickyRef.current = true
-    if (topMode) {
+    if (topMode || focusRange) {
       pendingTopScroll.current = false
       pendingBottomScroll.current = true
       setTopMode(false)
+      setFocusRange(null)
       setWindowSize(RENDER_INITIAL_MESSAGES)
       return
     }
@@ -352,7 +385,7 @@ export const MessageList = ({
     }
     pendingBottomScroll.current = false
     scroller.scrollTo({ top: scroller.scrollHeight, behavior: 'smooth' })
-  }, [messages.length, topMode, windowSize])
+  }, [messages.length, topMode, windowSize, focusRange])
 
   // 右侧滚动条：点按/拖动直接跳转滚动位置（曲屏边缘点不到，所以做宽做靠内）
   const railPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
@@ -459,6 +492,7 @@ export const MessageList = ({
       }
       restoreScrollRef.current = { messageId, top: anchorTop }
       stickyRef.current = false
+      setFocusRange(null)
       closeSearchPanel()
       selectMessageVersion(session.id, messageId)
     },
@@ -523,7 +557,7 @@ export const MessageList = ({
               {windowStart > 0 ? (
                 <button
                   type="button"
-                  onClick={() => setWindowSize((value) => value + RENDER_MORE_MESSAGES)}
+                  onClick={loadEarlier}
                   style={{
                     display: 'block',
                     margin: '0 auto 16px',
@@ -574,10 +608,10 @@ export const MessageList = ({
                   />
                 )
               })}
-              {topMode && windowEnd < messages.length ? (
+              {(topMode || focusRange) && windowEnd < messages.length ? (
                 <button
                   type="button"
-                  onClick={() => setWindowSize((value) => value + RENDER_MORE_MESSAGES)}
+                  onClick={loadLater}
                   style={{
                     display: 'block',
                     margin: '16px auto 0',

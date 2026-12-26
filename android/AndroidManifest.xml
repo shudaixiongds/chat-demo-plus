@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.dshchat.demo"
-    android:versionCode="75"
-    android:versionName="4.13.4 · 免费开源 · 收费即二道贩子">
+    android:versionCode="77"
+    android:versionName="4.13.5 · 免费开源 · 收费即二道贩子">
 
     <uses-sdk android:minSdkVersion="24" android:targetSdkVersion="29" />
 

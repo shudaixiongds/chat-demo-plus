@@ -37,7 +37,7 @@
 - **本地自动备份**：按天自动把整库（DeepSeek 导出 ZIP）存在应用自己的备份区，可设保留份数；支持立即备份、导出、恢复；设置也可单独导出/导入
 - **设置备份（JSON）**：只接受本机设置 JSON（不含 API key 与对话）；聊天记录 ZIP 请走「导入历史对话」，误选时会明确提示
 - **导入历史对话**：支持 DeepSeek 导出的 ZIP，可选「仅添加（存副本）」「仅添加（跳过重复）」或「覆盖全部」
-- **大对话性能**：一个会话默认只渲染最近 40 条消息（顶部可点「显示更早的 N 条消息」加载更多）；「回到顶部」只切到最前 40 条的顶部窗口，下面用「显示后续的 N 条消息」继续加载，不把整条分支一次渲染进 DOM；搜索、收藏、分支树定位到旧消息时会按需自动补载；超过 300 条消息的会话，分支树只列「有多个版本的分支点」（不再递归渲染几千个节点），普通消息用搜索/收藏定位；分支树/这轮我看到了什么/压缩上下文/回收站/搜索/收藏面板右侧都有可拖动的滚动条，长内容可直接拖到底
+- **大对话性能**：一个会话默认只渲染最近 40 条消息（顶部可点「显示更早的 N 条消息」加载更多）；「回到顶部」只切到最前 40 条的顶部窗口，下面用「显示后续的 N 条消息」继续加载，不把整条分支一次渲染进 DOM；搜索、收藏、分支树定位到旧消息时只渲染目标前后各 20 条（约 41 条），上下有「显示更早/后续」继续加载，不会把目标之后的整段都塞进 DOM；超过 300 条消息的会话，分支树只列「有多个版本的分支点」（不再递归渲染几千个节点），普通消息用搜索/收藏定位；分支树/这轮我看到了什么/压缩上下文/回收站/搜索/收藏面板右侧都有可拖动的滚动条，长内容可直接拖到底
 - **阅读辅助**：消息区左侧四个跳转按钮（上一轮 / 下一轮 / 回顶部 / 回底部）和右侧可拖动的整体滚动条，都是滑动时出现
 - **防手滑**「删除全部对话」收进默认折叠的「危险操作」区，需要展开并再次确认
 - **草稿自动保存**：输入框中未发送的文字会被保存，页面重载后可恢复
@@ -92,14 +92,14 @@ NODE_ENV=production pnpm exec rspack build -c rspack.config.ts
 - **联网**：聊天只连 `https://api.deepseek.com`（聊天、文件上传、余额、DeepSeek 在线语音、语音转文字 ASR）；另有一个「去充值」外链 `https://platform.deepseek.com/top_up`，只在你点击时用浏览器打开。没有统计、广告或第三方服务器。**如果你在 设置 → 高级 → MCP 记忆 里填了地址并启用**，App 才会直接连你填的 MCP 服务器（支持同一 WiFi 下的 `http://` 地址，所以 manifest 打开了 `usesCleartextTraffic`，WebView 也允许混合内容）；建议只在可信家庭 WiFi 下使用局域网明文地址，不要用公共网络。不启用 MCP 时不会发起任何额外连接。
 - **数据**：对话与设置都存在手机本地（WebView 的 IndexedDB / localStorage），不会上传到除 DeepSeek API 以外的地方。
 
-当前发布版 **v4.13.4**（`release/ChatDemoPlus-v4.13.4.apk`，1,980,399 字节，versionCode 75）：
+当前发布版 **v4.13.5**（`release/ChatDemoPlus-v4.13.5.apk`，1,980,399 字节，versionCode 77）：
 
-- SHA-256：`ebb0b681e682397923d25394b13bb058bce95eb62cac2b1a69418061aaa11ed1`
+- SHA-256：`fa2bb3630eb1177e775d1cc687d164d22f3035adae663c5ce8bf51c93533501c`
 - 签名证书 SHA-256：`d27b8b4e3f941253e4d77a233ffbea2e5a4a1d6ca997233ed9b3524b75036a5c`（自签，CN=chatdemo, O=local）
 - 正式版已关闭 WebView 调试（不调用 `WebView.setWebContentsDebuggingEnabled`）
 - 壳源码曾请 DeepSeek 官方 App 的 AI 阅读过，结论是行为克制、未发现后门；仅作参考，不是官方认证
 
-核对方法：下载后比对 SHA-256（Windows：`certutil -hashfile ChatDemoPlus-v4.13.4.apk SHA256`），或用 `apksigner verify --print-certs` 查看签名证书；也可以根据本仓库的源码和 `android/build.ps1` 自行构建（本项目没有 build.gradle，minSdk/target 写在 `android/AndroidManifest.xml`：minSdk 24、target 29；默认权限只申请 INTERNET；可选语音转文字使用 RECORD_AUDIO + MODIFY_AUDIO_SETTINGS，默认关闭，开启后才申请）。
+核对方法：下载后比对 SHA-256（Windows：`certutil -hashfile ChatDemoPlus-v4.13.5.apk SHA256`），或用 `apksigner verify --print-certs` 查看签名证书；也可以根据本仓库的源码和 `android/build.ps1` 自行构建（本项目没有 build.gradle，minSdk/target 写在 `android/AndroidManifest.xml`：minSdk 24、target 29；默认权限只申请 INTERNET；可选语音转文字使用 RECORD_AUDIO + MODIFY_AUDIO_SETTINGS，默认关闭，开启后才申请）。
 
 ### 发布签名与升级
 
