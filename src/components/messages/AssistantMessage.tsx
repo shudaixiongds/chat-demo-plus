@@ -26,6 +26,7 @@ import { isLowBalance, useBalance } from '../../services/balance.js'
 import { useContextWarning } from '../../services/chat/contextWarning.js'
 import { contextWarningPercentOf, useCompressSettings } from '../../services/chat/compression.js'
 import { usePersona } from '../../services/chat/persona.js'
+import { useSettings } from '../../services/settings.js'
 import { UsageBowlIcon, UsageCoinIcon, UsageDetails } from './UsageInfo.js'
 import { ReplyArea } from './ReplyArea.js'
 import { useReplyView } from './useReplyView.js'
@@ -59,6 +60,7 @@ export const AssistantMessage = memo(function AssistantMessage({
   nextContextPercent: number | null
 }) {
   const t = useTranslate()
+  const readThinking = useSettings((state) => state.readThinking)
   const view = useReplyView(message, streaming)
   const [editing, setEditing] = useState(false)
   useInlineEditMarker(editing)
@@ -101,6 +103,7 @@ export const AssistantMessage = memo(function AssistantMessage({
   const responseText = [answer?.text, notice?.presentation === 'response' ? notice.text : null]
     .filter(Boolean)
     .join('\n\n')
+  const readText = [readThinking ? thinkingText : null, responseText].filter(Boolean).join('\n\n')
   const copyText = responseText || notice?.text
   const waiting = streaming && view.steps.length === 0 && !view.answer && !message.thinking
   const summaryEntry = `${message.id}-summary`
@@ -319,8 +322,8 @@ export const AssistantMessage = memo(function AssistantMessage({
               onClick={() => setShowUsage((value) => !value)}
             />
             {copyText ? <CopyButton text={copyText} /> : null}
-            {responseText && !refused ? (
-              <ReadAloudButton messageId={message.id} text={responseText} />
+            {readText && !refused ? (
+              <ReadAloudButton messageId={message.id} text={readText} />
             ) : null}
             {responseText && !refused ? (
               <IconButton

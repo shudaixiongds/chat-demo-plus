@@ -26,6 +26,7 @@ import { Button } from '../components/base/Button.js'
 import { stopReadAloud, toggleReadAloud, describeReadAloudError } from '../services/speech/readAloud.js'
 import {
   applyZoom,
+  messageReadTextOf,
   messageTextOf,
   useAutoRead,
   useDisplay,
@@ -240,10 +241,18 @@ export const App = () => {
         const path = getVisibleMessages(target)
         const assistants = path.filter((message) => message.role === 'assistant')
         const lastAssistant = assistants[assistants.length - 1]
-        if (!lastAssistant || lastAssistant.status !== 'done' || seen.has(lastAssistant.id)) {
+        if (
+          !lastAssistant ||
+          lastAssistant.status !== 'done' ||
+          lastAssistant.stopReason === 'refusal' ||
+          seen.has(lastAssistant.id)
+        ) {
           continue
         }
-        const text = messageTextOf(lastAssistant)
+        const text = messageReadTextOf(
+          lastAssistant,
+          useSettings.getState().readThinking
+        )
         if (!text.trim()) {
           continue
         }

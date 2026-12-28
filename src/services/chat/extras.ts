@@ -112,6 +112,29 @@ export const messageTextOf = (message: Message): string => {
     .join('\n')
 }
 
+/**
+ * 朗读用文本：默认只读正文；开启“朗读时包含思考”时先读思考、再读正文。
+ * 只有思考没有正文时也会返回思考内容；不改变搜索/收藏用的 messageTextOf。
+ */
+export const messageReadTextOf = (message: Message, includeThinking: boolean): string => {
+  if (message.role === 'user') {
+    return message.content ?? ''
+  }
+  if (!includeThinking) {
+    return messageTextOf(message)
+  }
+  const blocks = message.blocks ?? []
+  const thinking = blocks
+    .map((block) => (block.type === 'thinking' ? block.thinking : ''))
+    .filter(Boolean)
+    .join('\n\n')
+  const text = blocks
+    .map((block) => (block.type === 'text' ? block.text : ''))
+    .filter(Boolean)
+    .join('\n\n')
+  return [thinking, text].filter(Boolean).join('\n\n')
+}
+
 export type AutoReadMode = 'off' | 'session' | 'always'
 
 const readAutoReadMode = (): AutoReadMode => {

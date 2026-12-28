@@ -57,6 +57,7 @@ import {
   setLocation,
   setLongPasteToTxt,
   setLongPressSelect,
+  setReadThinking,
   LONG_PASTE_TXT_THRESHOLD,
   setThemePreference,
   setTtsVoice,
@@ -200,6 +201,7 @@ const SettingsContent = ({
                   <TtsEngineSetting />
                   <SystemVoiceSetting />
                   <AutoReadSetting />
+                  <ReadThinkingSetting />
                   <SystemTtsSetting />
                 </>
               ) : section === 'advanced' ? (
@@ -537,6 +539,29 @@ const AutoReadSetting = () => {
           onChange={(value) =>
             setMode(value === 'always' ? 'always' : value === 'session' ? 'session' : 'off')
           }
+        />
+      }
+    />
+  )
+}
+
+/** 朗读时是否连思考一起读：手动点和自动朗读共用，默认关闭。 */
+const ReadThinkingSetting = () => {
+  const enabled = useSettings((state) => state.readThinking)
+  return (
+    <SettingCell
+      label="朗读时包含思考"
+      description="默认关闭。开启后，自动朗读新回复和每条回答的朗读按钮都会先读思考、再读正文；只影响语音，不改文字显示、复制或搜索。"
+      status={null}
+      action={
+        <Select
+          ariaLabel="朗读时包含思考"
+          value={enabled ? 'on' : 'off'}
+          options={[
+            { value: 'off', label: '关闭' },
+            { value: 'on', label: '开启' },
+          ]}
+          onChange={(value) => setReadThinking(value === 'on')}
         />
       }
     />

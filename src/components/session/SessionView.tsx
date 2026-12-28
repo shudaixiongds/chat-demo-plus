@@ -3,9 +3,10 @@ import { useEffect, useMemo, useRef } from 'react'
 import { useIsMobile } from '../../app/viewport.js'
 import { useTranslate } from '../../i18n/index.js'
 import { getVisibleMessages } from '../../services/chat/branches.js'
-import { messageTextOf, useAutoRead } from '../../services/chat/extras.js'
+import { messageReadTextOf, useAutoRead } from '../../services/chat/extras.js'
 import { useInlineEdit } from '../../services/chat/inlineEdit.js'
 import { describeReadAloudError, toggleReadAloud } from '../../services/speech/readAloud.js'
+import { useSettings } from '../../services/settings.js'
 import type { Session } from '../../services/chat/types.js'
 import { ChatInput } from '../chatInput/ChatInput.js'
 import { showToast } from '../base/toastState.js'
@@ -28,6 +29,7 @@ export const SessionView = ({
   const isMobile = useIsMobile()
   const title = session.title || t('untitledChat')
   const autoRead = useAutoRead((state) => state.mode === 'session')
+  const readThinking = useSettings((state) => state.readThinking)
   const inlineEditing = useInlineEdit((state) => state.count > 0)
   const lastAssistant = useMemo(() => {
     const path = getVisibleMessages(session)
@@ -58,12 +60,15 @@ export const SessionView = ({
     if (message.status !== 'done') {
       return
     }
-    const text = messageTextOf(message)
+    if (message.stopReason === 'refusal') {
+      return
+    }
+    const text = messageReadTextOf(message, readThinking)
     if (!text.trim()) {
       return
     }
     toggleReadAloud(message.id, text, (error) => showToast(describeReadAloudError(error)))
-  }, [autoRead, lastAssistant])
+  }, [autoRead, lastAssistant, readThinking])
   return (
     <div className={styles.view}>
       {isMobile ? (

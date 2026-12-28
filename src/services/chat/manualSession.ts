@@ -4,7 +4,7 @@ export type ManualRound = { question: string; answer: string; updated?: boolean 
 export const MANUAL_TITLE = '📖 Chat Demo Plus 使用说明'
 
 /** 说明书内容版本；每次更新说明书时递增，用来刷新已自带的说明会话。 */
-export const MANUAL_VERSION = '2026-12-27.01'
+export const MANUAL_VERSION = '2026-12-28.01'
 
 /** 分组顺序：目录 → 入门 → 对话与分支 → 上下文与检索 → 数据与分享 → 外观与语音 → 扩展与用量 → 安全与排错。 */
 export const manualRounds: ManualRound[] = [
@@ -245,6 +245,7 @@ export const manualRounds: ManualRound[] = [
 - 设置 → 语音 → 朗读方式：系统 TTS（手机自带，可选已安装的系统语音引擎）或 DeepSeek 在线语音（可选朗读音色）
 - 长文会自动分段排队；回答操作栏的朗读按钮可以手动开始 / 停止
 - 自动朗读新回复：关闭 / 仅当前会话 / 所有会话
+- 朗读时包含思考：默认关闭；开启后自动朗读和回答操作栏的朗读按钮都会先读思考、再读正文（只有思考没有正文时也读）。只影响语音，不改文字显示、复制或搜索
 - 语速和音调交给系统 TTS 自己的设置
 
 **语音输入**
@@ -254,6 +255,7 @@ export const manualRounds: ManualRound[] = [
 - 录音会发到 DeepSeek 的 ASR 接口转成文字，放进输入框；发送前还能改
 - 关掉后麦克风按钮消失，App 不再申请 / 使用麦克风；已经授予的权限可以在系统设置里收回
 - 它只做「语音转文字」，不是实时通话；WebView 打开麦克风本身需要 1–2 秒`,
+    updated: true,
   },
   // 六、扩展与用量
   {

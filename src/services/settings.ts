@@ -10,13 +10,15 @@ export const LONG_PASTE_TXT_THRESHOLD = 4000
 /** 主题偏好；默认跟随系统 */
 export type ThemePreference = 'light' | 'dark' | 'system'
 
-/** 本机设置，存 localStorage：API Key、语言、主题、位置、朗读音色、语音输入开关、深度思考与智能搜索开关、侧边栏收起状态 */
+/** 本机设置，存 localStorage：API Key、语言、主题、位置、朗读音色、朗读含思考、语音输入开关、深度思考与智能搜索开关、侧边栏收起状态 */
 type Settings = {
   apiKey: string | null
   locale: Locale
   themePreference: ThemePreference
   location: UserLocation | null
   ttsVoice: TtsVoice
+  /** 朗读时连思考一起读：默认关闭；自动朗读和单条朗读共用。 */
+  readThinking: boolean
   /** 语音转文字：默认关闭；关闭时不请求/使用麦克风 */
   voiceInputEnabled: boolean
   /** 超长粘贴转 TXT 附件：默认关闭 */
@@ -38,6 +40,7 @@ const KEYS = {
   location: 'chat-demo:location',
   themePreference: 'chat-demo:theme-preference',
   ttsVoice: 'chat-demo:tts-voice',
+  readThinking: 'chat-demo:read-thinking',
   voiceInputEnabled: 'chat-demo:voice-input-enabled',
   longPasteToTxt: 'chat-demo:long-paste-to-txt',
   longPressSelect: 'chat-demo:long-press-select',
@@ -111,6 +114,7 @@ export const useSettings = create<Settings>(() => ({
   location: initialLocation(),
   themePreference: initialThemePreference(),
   ttsVoice: initialTtsVoice(),
+  readThinking: read(KEYS.readThinking) === 'true',
   voiceInputEnabled: read(KEYS.voiceInputEnabled) === 'true',
   longPasteToTxt: read(KEYS.longPasteToTxt) === 'true',
   longPressSelect: read(KEYS.longPressSelect) !== 'false',
@@ -143,6 +147,11 @@ export const setThemePreference = (themePreference: ThemePreference) => {
 export const setTtsVoice = (ttsVoice: TtsVoice) => {
   write(KEYS.ttsVoice, ttsVoice)
   useSettings.setState({ ttsVoice })
+}
+
+export const setReadThinking = (readThinking: boolean) => {
+  write(KEYS.readThinking, String(readThinking))
+  useSettings.setState({ readThinking })
 }
 
 export const setVoiceInputEnabled = (voiceInputEnabled: boolean) => {
